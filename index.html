@@ -109,6 +109,7 @@
   #barraMeta { height: 10px; background: #e8edf3; border-radius: 6px; overflow: hidden; }
   #barraMeta div { height: 100%; background: #16884A; width: 0; transition: width .4s; }
   #aviso { position: fixed; left: 12px; right: 12px; bottom: 76px; background: #001A38; color: #fff; padding: 10px 12px; border-radius: 8px; font-size: 15px; z-index: 9; }
+.confObra{display:flex;flex-direction:column;gap:6px;margin-top:6px}.confObra button{width:100%;text-align:left}
 </style>
 </head>
 <body>
@@ -500,14 +501,39 @@ $('abrirBusca').onclick = function () {
   $('msgBusca').textContent = 'Procurando na CARTEIRA…';
   chamar({ acao: 'obra', obra: n }).then(function (r) {
     if (!r.ok) throw new Error(r.erro);
-    if (!r.obra && !formatoOk(n) && !confirm('O número "' + n + '" não está no formato da Enel (ex.: DMP/A.SUL.26.01257). Cadastrar assim mesmo?')) { $('msgBusca').textContent = 'Confira o número da obra.'; return; }
-    $('msgBusca').textContent = r.obra ? '' : 'Não está na CARTEIRA: será cadastrada como obra nova.';
-    abrirObra(r.obra ? r.obra.obra : formatarObra(n), r.obra);
+    if (r.obra) { $('msgBusca').textContent = ''; abrirObra(r.obra.obra, r.obra); return; }
+    if (!formatoOk(n) && !confirm('O número "' + n + '" não está no formato da Enel (ex.: DMP/A.SUL.26.01257). Cadastrar assim mesmo?')) { $('msgBusca').textContent = 'Confira o número da obra.'; return; }
+    confirmarObraNova(formatarObra(n), r.parecidas || []);
   }).catch(function () {
     $('msgBusca').textContent = 'Sem sinal: abrindo sem os dados da CARTEIRA.';
     abrirObra(formatarObra(n), undefined);
   });
 };
+
+// (29/11) Número fora da CARTEIRA: antes de abrir, mostra parecidos ("você quis dizer…") e pede confirmação de obra nova.
+// Não trava: obra nova continua sendo cadastrada pelo app. Só evita foto na pasta errada por erro de digitação.
+function confirmarObraNova(numero, parecidas) {
+  var box = $('msgBusca'); box.innerHTML = '';
+  var card = el('div', 'confObra');
+  if (parecidas.length) {
+    card.appendChild(el('div', 'alerta', '"' + numero + '" não está na CARTEIRA. Você quis dizer:'));
+    parecidas.forEach(function (p) {
+      var bt = el('button', 'prim', 'Usar ' + p.obra);
+      bt.onclick = function () { box.innerHTML = ''; $('busca').value = p.obra; abrirPorNumero(p.obra); };
+      card.appendChild(bt);
+      var info = [p.endereco, p.tecnico ? 'Técnico: ' + p.tecnico : ''].filter(Boolean).join(' · ');
+      if (info) card.appendChild(el('div', 'sub', info));
+    });
+  } else {
+    card.appendChild(el('div', 'alerta', '"' + numero + '" não está na CARTEIRA. Confira o número: se for obra nova, será criada uma linha na CARTEIRA.'));
+  }
+  var nova = el('button', '', 'Não, é obra nova: ' + numero);
+  nova.onclick = function () { box.textContent = 'Obra nova: será cadastrada na CARTEIRA ao concluir.'; abrirObra(numero, null); };
+  var volta = el('button', '', 'Corrigir o número');
+  volta.onclick = function () { box.innerHTML = ''; $('busca').focus(); };
+  card.appendChild(nova); card.appendChild(volta);
+  box.appendChild(card);
+}
 
 // ---------- Obra / viabilidade ----------
 // dados: objeto da CARTEIRA, null = não existe (obra nova), undefined = não deu para saber (sem sinal)
