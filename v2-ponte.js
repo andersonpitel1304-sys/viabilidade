@@ -98,3 +98,16 @@
     alocar: async function (n) { var r = await chamar({ acao: 'v2_alocar', n: n }); return r.ids; }
   };
 })();
+
+// 28/11: campos de texto das linhas (serviço, endereço, zona, bloqueio) crescem conforme o texto. Enter não quebra
+// (o descritivo é uma linha por projeto); texto colado com quebra vira espaço.
+window.STcresce = function (t) { if (!t || !t.offsetParent) return; t.style.height = 'auto'; t.style.height = (t.scrollHeight + 4) + 'px'; };
+document.addEventListener('input', function (e) {
+  var t = e.target; if (!t || !t.classList || !t.classList.contains('cresce')) return;
+  if (/\n/.test(t.value)) { var p = t.selectionStart; t.value = t.value.replace(/\s*\n+\s*/g, ' '); try { t.setSelectionRange(p, p); } catch (x) {} }
+  window.STcresce(t);
+}, true);
+document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target && e.target.classList && e.target.classList.contains('cresce')) e.preventDefault(); }, true);
+document.addEventListener('focusin', function (e) { if (e.target && e.target.classList && e.target.classList.contains('cresce')) window.STcresce(e.target); });
+window.addEventListener('resize', function () { document.querySelectorAll('textarea.cresce').forEach(window.STcresce); });
+document.addEventListener('click', function () { setTimeout(function () { document.querySelectorAll('textarea.cresce').forEach(window.STcresce); }, 50); });
