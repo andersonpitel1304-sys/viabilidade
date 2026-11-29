@@ -127,7 +127,7 @@
 
 <!-- MINHAS OBRAS -->
 <div id="telaObras" class="tela oculto">
-  <div class="linha oculto" id="linhaProg"><button class="amar" id="irProg" style="flex:1">Programar obra</button><a class="botao" id="irV2" href="v2.html" style="flex:1;text-align:center;text-decoration:none">Pré-APR e Programação (V2)</a></div>
+  <div class="linha oculto" id="linhaProg" style="flex-wrap:wrap"><button class="amar" id="irProg" style="flex:1">Programar obra</button><a class="botao" id="irV2" href="v2.html" style="flex:1;text-align:center;text-decoration:none">Pré-APR e Programação (V2)</a><a class="botao" href="ferias.html" style="flex:1;text-align:center;text-decoration:none">Férias dos encarregados</a></div>
   <div class="linha"><input id="busca" placeholder="Nº da obra (ex.: DMP/A.SUL.26.01257)" autocapitalize="characters"><button class="prim" id="abrirBusca">Abrir</button></div>
   <div id="msgBusca" class="sub"></div>
   <div id="avisoTecnico" class="card alerta oculto"></div>
@@ -408,6 +408,7 @@ function carregarInicio() {
     if (!r.ok) { if (r.erro === 'Senha inválida') return deslogar(); throw new Error(r.erro); }
     r.recebido = Date.now();
     INI = r; guardadoJ('inicio', r);
+    if (String(r.perfil || '').toUpperCase() === 'COORDENADOR') { location.href = 'ferias.html'; return; }   // coordenador de programação: só a página de férias
     $('msgObras').textContent = 'Atualizado às ' + new Date().toTimeString().slice(0, 5);
     desenharObras();
     preBaixarCroquis();
