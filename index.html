@@ -134,7 +134,9 @@
   <div id="avisoTecnico" class="card alerta oculto"></div>
   <div id="cardPainel" class="oculto">
     <div id="painel">
-      <div class="tile foco" id="tPend"><b id="pPend">0</b><span>a viabilizar</span></div>
+      <div class="tile foco" id="tPend"><b id="pPend">0</b><span>ir a campo</span></div>
+      <div class="tile" id="tEsc"><b id="pEsc">0</b><span>concluir no escritório</span></div>
+      <div class="tile" id="tDisp"><b id="pDisp">0</b><span>disponíveis para pegar</span></div>
       <div class="tile" id="tMes"><b id="pMes">0</b><span>feitas no mês</span></div>
       <div class="tile" id="tTot"><b id="pTot">0</b><span>total feitas</span></div>
       <div class="tile" id="tUpsMes"><b id="pUpsMes">0</b><span>UPS no mês</span></div>
@@ -144,8 +146,14 @@
     <div id="barraMeta"><div></div></div>
     <div id="textoMeta" class="sub" style="margin-top:4px"></div>
   </div>
-  <h3 style="margin:14px 2px 4px">Minhas obras para viabilizar <span id="nPend" class="pill"></span></h3>
+  <h3 style="margin:14px 2px 4px">Ir a campo <span id="nPend" class="pill"></span></h3>
   <div id="listaPend"></div>
+  <h3 style="margin:14px 2px 4px">Concluir no escritório <span id="nEsc" class="pill"></span></h3>
+  <div class="sub" style="margin:0 2px 4px">Campo já feito. Falta: fotos no servidor, builds, e-mail de ajuste de material ou de acordo e LMS corrigida. A data de viabilidade é lançada pela Secretaria.</div>
+  <div id="listaEsc"></div>
+  <h3 style="margin:14px 2px 4px">Obras disponíveis (sem viabilizador) <span id="nDisp" class="pill"></span></h3>
+  <div class="sub" style="margin:0 2px 4px">Ao pegar, a obra fica no seu nome na CARTEIRA e sai da lista dos outros.</div>
+  <div id="listaDisp"></div>
   <h3 style="margin:14px 2px 4px">Feitas nos últimos 45 dias <span id="nFeitas" class="pill"></span></h3>
   <div id="listaFeitas"></div>
   <h3 style="margin:14px 2px 4px">Visitas de gerador pendentes (Alpitel) <span id="nGer" class="pill"></span></h3>
@@ -422,13 +430,17 @@ function deslogar() {
   $('msgSenha').textContent = 'Sua senha foi desativada ou trocada. Fale com a Secretaria Técnica.';
 }
 function irObras() { telas('telaObras'); desenharObras(); }
+// (29/11) Etapa da obra pendente: concluída no celular (ainda sem sinal) ou visita registrada = escritório
+function etapaObra(o) { return guardadoJ('concl_' + normObra(o.obra)) || o.etapa !== 'CAMPO' ? 'ESCRITORIO' : 'CAMPO'; }
+function preAprAte(iso) { var v = new Date(iso + 'T12:00:00'); v.setDate(v.getDate() + ((INI && INI.config && INI.config.validadePreApr) || 45)); return br(dataISO(v)); }
 function itemObra(o, feita) {
   var d = el('div', 'card obraItem');
   var t = el('div'); t.appendChild(el('b', '', o.obra)); d.appendChild(t);
   d.appendChild(el('div', 'sub', [o.familia, o.circuito].filter(Boolean).join(' · ') || 'sem família/circuito'));
   if (o.endereco) d.appendChild(el('div', 'sub', o.endereco));
   var r = guardadoJ('rasc_' + normObra(o.obra)), loc = guardadoJ('concl_' + normObra(o.obra));
-  if (loc) d.appendChild(el('span', 'pill verde', 'concluída no celular ' + br(loc)));
+  if (loc) d.appendChild(el('span', 'pill verde', 'campo concluído no celular ' + br(loc) + ' · Pré-APR até ' + preAprAte(loc)));
+  else if (!feita && o.dataCampo) d.appendChild(el('span', 'pill verde', 'campo feito ' + br(o.dataCampo) + ' · Pré-APR até ' + preAprAte(o.dataCampo)));
   else if (r) d.appendChild(el('span', 'pill amarela', 'em andamento'));
   var cq = CROQ[normObra(o.obra)];
   if (cq) { d.appendChild(document.createTextNode(' ')); d.appendChild(el('span', 'pill' + (o.croquiChave && o.croquiChave !== cq ? ' amarela' : ' verde'), o.croquiChave && o.croquiChave !== cq ? 'croqui desatualizado' : 'croqui ✓')); }
@@ -440,19 +452,26 @@ function itemObra(o, feita) {
     }
   }
   if (feita) { d.appendChild(document.createTextNode(' ')); d.appendChild(el('span', 'pill' + (typeof o.upsViab === 'number' && o.upsViab ? ' verde' : ' amarela'), typeof o.upsViab === 'number' && o.upsViab ? 'UPS ' + o.upsViab.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : 'UPS não lançada')); d.appendChild(document.createTextNode(' ')); }
-  if (feita) { var v = new Date(o.dataViab + 'T12:00:00'); v.setDate(v.getDate() + 45); d.appendChild(el('span', 'pill', 'viabilidade ' + br(o.dataViab) + ' · Pré-APR até ' + br(dataISO(v)))); }
+  if (feita) d.appendChild(el('span', 'pill', 'viabilidade ' + br(o.dataViab) + ' · Pré-APR até ' + preAprAte(o.dataCampo || o.dataViab) + (o.dataCampo ? ' (campo ' + br(o.dataCampo) + ')' : '')));
   d.onclick = function () { abrirObra(o.obra, o); };
   return d;
 }
 function desenharObras() {
   if (!INI) INI = guardadoJ('inicio');
-  var lp = $('listaPend'), lf = $('listaFeitas'); lp.innerHTML = ''; lf.innerHTML = '';
+  var lp = $('listaPend'), lf = $('listaFeitas'), le = $('listaEsc'), ld = $('listaDisp'); lp.innerHTML = ''; lf.innerHTML = ''; le.innerHTML = ''; ld.innerHTML = '';
   if (!INI) { lp.appendChild(el('div', 'sub', 'Lista ainda não carregada.')); return; }
-  $('nPend').textContent = INI.obras.pendentes.length; $('nFeitas').textContent = INI.obras.feitas.length;
+  var campo = INI.obras.pendentes.filter(function (o) { return etapaObra(o) === 'CAMPO'; });
+  var esc = INI.obras.pendentes.filter(function (o) { return etapaObra(o) === 'ESCRITORIO'; });
+  var disp = (INI.obras.disponiveis || []).filter(function (o) { return !(PEGUEI || {})[normObra(o.obra)]; });
+  $('nPend').textContent = campo.length; $('nEsc').textContent = esc.length; $('nDisp').textContent = disp.length; $('nFeitas').textContent = INI.obras.feitas.length;
   desenharPainel();
-  INI.obras.pendentes.forEach(function (o) { lp.appendChild(itemObra(o, false)); });
+  campo.forEach(function (o) { lp.appendChild(itemObra(o, false)); });
+  esc.forEach(function (o) { le.appendChild(itemObra(o, false)); });
+  disp.forEach(function (o) { ld.appendChild(itemDisponivel(o)); });
   INI.obras.feitas.slice().reverse().forEach(function (o) { lf.appendChild(itemObra(o, true)); });
-  if (!INI.obras.pendentes.length) lp.appendChild(el('div', 'sub', 'Nenhuma obra pendente no seu nome na CARTEIRA. Use a busca acima.'));
+  if (!campo.length) lp.appendChild(el('div', 'sub', 'Nenhuma obra para ir a campo no seu nome. Pegue uma obra disponível abaixo ou use a busca.'));
+  if (!esc.length) le.appendChild(el('div', 'sub', 'Nada pendente no escritório.'));
+  if (!disp.length) ld.appendChild(el('div', 'sub', 'Nenhuma obra sem viabilizador na CARTEIRA.'));
   var lg = $('listaGer'); lg.innerHTML = '';
   var ger = INI.obrasGerador || [];
   $('nGer').textContent = ger.filter(function (o) { return !o.feita; }).length;
@@ -476,21 +495,48 @@ function desenharObras() {
 function desenharPainel() {
   var c = INI.obras.contagem;
   if (!c) { mostrar('cardPainel', false); return; }
-  var noCel = INI.obras.pendentes.filter(function (o) { return guardadoJ('concl_' + normObra(o.obra)); }).length;
-  var pend = INI.obras.pendentes.length - noCel, mes = c.mes + noCel;
+  // (29/11) campo concluído no celular NÃO conta como feita: vai para "concluir no escritório". Feita = data lançada pela Secretaria.
+  var noCel = 0;
+  var pend = INI.obras.pendentes.filter(function (o) { return etapaObra(o) === 'CAMPO'; }).length;
+  var esc = INI.obras.pendentes.length - pend, mes = c.mes;
+  $('pEsc').textContent = esc; $('pDisp').textContent = (INI.obras.disponiveis || []).filter(function (o) { return !(PEGUEI || {})[normObra(o.obra)]; }).length;
   var ups = function (v) { return (Math.round((v || 0) * 100) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
   $('pPend').textContent = pend; $('pMes').textContent = mes; $('pTot').textContent = c.total + noCel;
   $('pUpsMes').textContent = ups(c.upsMes); $('pUpsTot').textContent = ups(c.upsTotal); $('pSemUps').textContent = (c.semUpsMes || 0) + noCel;
   $('tSemUps').classList.toggle('foco', !!((c.semUpsMes || 0) + noCel));
-  var pct = pend + mes ? Math.round(mes * 100 / (pend + mes)) : 100;
+  var pct = pend + esc + mes ? Math.round(mes * 100 / (pend + esc + mes)) : 100;
   $('barraMeta').firstChild.style.width = pct + '%';
-  $('textoMeta').textContent = (pend ? 'Neste mês: ' + mes + ' feita(s) de ' + (pend + mes) + ' (' + pct + '%). Faltam ' + pend + '.' : 'Demanda zerada! Nenhuma obra pendente no seu nome.') +
+  $('textoMeta').textContent = (pend + esc ? 'Neste mês: ' + mes + ' concluída(s). Faltam ' + pend + ' para ir a campo e ' + esc + ' para concluir no escritório.' : 'Demanda zerada! Nenhuma obra pendente no seu nome.') +
     (noCel ? ' ' + noCel + ' concluída(s) no celular esperando sinal.' : '') +
     ((c.semUpsMes || 0) + noCel ? ' A UPS é lançada pela Secretaria na CARTEIRA: obra sem UPS ainda não soma.' : '');
   mostrar('cardPainel', true);
 }
 function rolarPara(id) { var e = $(id); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 $('tPend').onclick = function () { rolarPara('listaPend'); };
+$('tEsc').onclick = function () { rolarPara('listaEsc'); };
+$('tDisp').onclick = function () { rolarPara('listaDisp'); };
+var PEGUEI = {};   // obras pegas nesta sessão (some da fila até a lista recarregar)
+// (29/11) Obra disponível: botão "Pegar" grava só o nome na CARTEIRA (precisa de sinal)
+function itemDisponivel(o) {
+  var d = el('div', 'card obraItem');
+  var t = el('div'); t.appendChild(el('b', '', o.obra)); d.appendChild(t);
+  d.appendChild(el('div', 'sub', [o.familia, o.circuito].filter(Boolean).join(' · ') || 'sem família/circuito'));
+  if (o.endereco) d.appendChild(el('div', 'sub', o.endereco));
+  if (o.obs) d.appendChild(el('div', 'sub', 'Obs.: ' + o.obs));
+  if (o.dataProg) d.appendChild(el('span', 'pill amarela', 'programada para ' + br(o.dataProg)));
+  var b = el('button', 'prim', 'Pegar esta obra'); b.style.width = '100%'; b.style.marginTop = '6px';
+  b.onclick = function (ev) {
+    ev.stopPropagation(); b.disabled = true; b.textContent = 'Gravando seu nome na CARTEIRA…';
+    chamar({ acao: 'pegar', obra: o.obra }).then(function (r) {
+      if (!r.ok) { aviso(r.erro || 'Não foi possível pegar a obra.'); b.textContent = r.com ? 'Já está com ' + r.com : 'Pegar esta obra'; b.disabled = !!r.com; if (r.com) carregarInicio(); return; }
+      PEGUEI[normObra(o.obra)] = 1;
+      aviso('Obra ' + o.obra + ' está no seu nome.');
+      carregarInicio();
+    }).catch(function () { b.disabled = false; b.textContent = 'Pegar esta obra'; aviso('Sem sinal: para pegar a obra precisa de internet.'); });
+  };
+  d.appendChild(b);
+  return d;
+}
 $('tMes').onclick = $('tTot').onclick = $('tUpsMes').onclick = $('tUpsTot').onclick = $('tSemUps').onclick = function () { rolarPara('listaFeitas'); };
 $('atualizar').onclick = carregarInicio;
 $('abrirBusca').onclick = function () {
@@ -568,7 +614,8 @@ function desenharInfo() {
   if (d) {
     box.appendChild(el('div', '', [d.familia, d.circuito].filter(Boolean).join(' · ')));
     if (d.endereco) box.appendChild(el('div', 'sub', d.endereco));
-    if (d.dataViab) { var v = new Date(d.dataViab + 'T12:00:00'); v.setDate(v.getDate() + 45); box.appendChild(el('div', 'sub', 'Última viabilidade: ' + br(d.dataViab) + ' (Pré-APR até ' + br(dataISO(v)) + ')')); }
+    if (d.dataCampo) box.appendChild(el('div', 'sub', 'Visita de campo: ' + br(d.dataCampo) + ' (Pré-APR até ' + preAprAte(d.dataCampo) + ')'));
+    if (d.dataViab) box.appendChild(el('div', 'sub', 'Viabilidade concluída: ' + br(d.dataViab) + (d.dataCampo ? '' : ' (Pré-APR até ' + preAprAte(d.dataViab) + ')')));
     if (d.tecnico) box.appendChild(el('div', 'sub', 'Técnico na CARTEIRA: ' + d.tecnico));
   } else if (d === null) {
     box.appendChild(el('div', 'alerta', 'Obra não encontrada na CARTEIRA.'));
@@ -672,7 +719,7 @@ $('concluir').onclick = function () {
   por('visitas', v).then(function () {
     guardado('concl_' + OBRA.norm, dataISO(agora));
     guardado('rasc_' + OBRA.norm, null);
-    aviso('Viabilidade concluída. Sobe para a planilha quando houver sinal.');
+    aviso('Visita de campo concluída. Sobe quando houver sinal. A obra vai para "Concluir no escritório".');
     irObras(); enviarTudo();
   });
 };
