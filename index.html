@@ -789,11 +789,28 @@ function desenharObraProg() {
   if (o.dataViab) c.appendChild(el('div', 'sub', 'Viabilidade ' + br(o.dataViab) + (o.tecnico ? ' · ' + o.tecnico : '')));
   if (r.futuras.length) c.appendChild(el('div', 'sub', 'Outras datas: ' + r.futuras.map(function (x) { return br(x.data).slice(0, 5) + (x.turno === 'N' ? ' (noite)' : '') + ' ' + x.cod + ' ' + pctTxt(x.pct) + '%'; }).join(' · ')));
   mostrar('cardObraProg', true);
-  var a = $('alertasProg'); a.innerHTML = '';
+  PROG.feiraLib = null; desenharAlertasProg();
+}
+function desenharAlertasProg() {
+  var a = $('alertasProg'), f = PROG.obra && PROG.obra.feira; a.innerHTML = '';
+  if (f) {   // trava da feira (28/11): diurno bloqueado até liberar com motivo
+    var q = f.dia + (f.periodo ? ', ' + f.periodo.toLowerCase() : '');
+    if (PROG.feiraLib) a.appendChild(el('div', 'alertaP MEDIO', 'Feira no local (' + q + ') liberada: ' + PROG.feiraLib));
+    else {
+      var d = el('div', 'alertaP ALTO', '🔒 NÃO PODE PROGRAMAR: feira no local (' + q + '). Diurno bloqueado. '), b = el('button', '', 'Liberar feira');
+      b.id = 'liberarFeira'; b.style.marginTop = '6px';
+      b.onclick = function () {
+        var m = prompt('Liberar a feira para este dia?\n\nEscreva o motivo (ex.: feira suspensa, feriado, feira só em outro trecho da rua). Fica registrado com o seu nome.');
+        if (!m || !m.trim()) { aviso('Feira continua bloqueada.'); return; }
+        PROG.feiraLib = m.trim(); desenharAlertasProg();
+      };
+      d.appendChild(b); a.appendChild(d);
+    }
+  }
   alertasTodos().forEach(function (x) { a.appendChild(el('div', 'alertaP ' + x.nivel, x.msg)); });
 }
 function alertasTodos() {
-  var l = PROG.obra.alertas.slice(), pf = PROG.pref;
+  var l = PROG.obra.alertas.filter(function (x) { return !(PROG.obra.feira && x.codigo === 'FEIRA'); }), pf = PROG.pref;   // feira com trava: o quadro vermelho já avisa
   if (pf && normObra(pf.obra) === normObra(PROG.obra.obra.obra)) {
     var v = somaDias(pf.apr, 45);
     if (!v) l.push({ nivel: 'ALTO', msg: 'Descritivo do V2 sem data da vistoria (Pré-APR).' });
@@ -878,6 +895,7 @@ $('gravarProg').onclick = function () {
   if (!itens.length) { aviso('Marque ao menos uma turma com %.'); return; }
   if (!$('progM').value) { aviso('Escolha o tipo de intervenção.'); return; }
   if (!$('progIni').value || !$('progFim').value) { aviso('Informe os horários.'); return; }
+  if (PROG.obra.feira && !PROG.feiraLib) { aviso('Feira no local: diurno bloqueado. Use "Liberar feira" se a feira não atrapalha.'); return; }
   var alertas = alertasTodos().map(function (a) { return '• ' + a.msg; });
   if (/NÃO FECHA/.test($('somaTurmas').textContent)) alertas.push('• ' + $('somaTurmas').textContent);
   var msg = 'Gravar ' + PROG.obra.obra.obra + ' em ' + br(PROG.dia.data) + ' (' + PROG.dia.aba + ') para ' + itens.length + ' turma(s)?';
@@ -892,7 +910,8 @@ $('gravarProg').onclick = function () {
   }
   var b = $('gravarProg'); b.disabled = true; b.textContent = 'Gravando…'; $('resProg').innerHTML = '';
   chamar({ acao: 'prog_gravar', data: PROG.dia.data, turno: PROG.turno, obra: PROG.obra.obra.obra, itens: itens,
-           m: $('progM').value, q: $('progQ').value.trim(), r: $('progR').value.trim(), inicio: $('progIni').value, fim: $('progFim').value, acimaSaldo: acima })
+           m: $('progM').value, q: $('progQ').value.trim(), r: $('progR').value.trim(), inicio: $('progIni').value, fim: $('progFim').value, acimaSaldo: acima,
+           liberarFeira: !!PROG.feiraLib, motivoFeira: PROG.feiraLib || '' })
     .then(function (r) {
       var res = $('resProg');
       (r.gravadas || []).forEach(function (g) { res.appendChild(el('div', g.ok ? 'ok' : 'erro', (g.ok ? '✓ ' : '✗ ') + g.cod + ' ' + g.enc + ' · ' + pctTxt(g.pct) + '% · linha ' + g.linha + (g.sinergia ? ' (sinergia)' : ''))); });
