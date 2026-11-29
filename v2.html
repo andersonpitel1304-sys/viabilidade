@@ -413,6 +413,9 @@ section.fechado>h2{border-radius:12px;border-bottom:1px solid var(--line)}
 .stbloq>div{background:#fff;border-radius:14px;padding:22px;max-width:420px;text-align:center;font:15px system-ui,sans-serif}
 .stbloq a.copy{display:inline-block;text-decoration:none;padding:10px 16px;border-radius:10px;background:#ffc20e;color:#0b2545;font-weight:700}
 .stimp{margin-top:14px;padding:10px 12px;border:1px dashed var(--line,#cfd6de);border-radius:10px}
+/* App ST 28/11: campos das linhas crescem conforme digita */
+.rowg textarea.cresce{font:inherit;font-size:.9rem;color:var(--ink);padding:7px 9px;border:2px solid var(--line);border-radius:8px;background:#fff;min-width:0;width:100%;resize:none;overflow:hidden;line-height:1.35;display:block;box-sizing:border-box;min-height:38px}
+.rowg textarea.cresce:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
 </style>
 <script src="v2-ponte.js"></script>
 </head>
@@ -893,9 +896,10 @@ function checaPrazo(aprStr, execStr){
   function renderRows(k){
     const L=ARR[k](), box=$(BOX[k]);
     box.innerHTML=L.map((r,i)=>`<div class="rowg rg-${k}" data-i="${i}">`+
-      DEF[k].map(([f,lab,ph])=>`<label>${lab}<input data-k="${k}" data-i="${i}" data-f="${f}" id="${k}-${i}-${f}" value="${esc(r[f]||"")}" placeholder="${esc(ph)}" autocomplete="off"></label>`).join("")+
+      DEF[k].map(([f,lab,ph])=>f==="p"?`<label>${lab}<input data-k="${k}" data-i="${i}" data-f="${f}" id="${k}-${i}-${f}" value="${esc(r[f]||"")}" placeholder="${esc(ph)}" autocomplete="off"></label>`:`<label>${lab}<textarea class="cresce" rows="1" data-k="${k}" data-i="${i}" data-f="${f}" id="${k}-${i}-${f}" placeholder="${esc(ph)}" autocomplete="off">${esc(r[f]||"")}</textarea></label>`).join("")+
       `<button type="button" class="rm" data-k="${k}" data-i="${i}" aria-label="Remover linha ${i+1}" ${L.length<2?"disabled":""}>×</button>`+
       `<span class="hint" id="hint-${k}-${i}">${esc(dica(k,r))}</span></div>`).join("");
+    box.querySelectorAll("textarea.cresce").forEach(window.STcresce);
     if(k==="PROJ"){ $("projCnt").textContent=projetos().length?`${projetos().length} projeto${projetos().length>1?"s":""}`:""; if(typeof renderFotoProj==="function") renderFotoProj(); }
   }
   function renderAll(){ renderRows("PROJ"); renderRows("ZONA"); renderRows("BLOQ"); }
@@ -1432,6 +1436,55 @@ function checaPrazo(aprStr, execStr){
     return C;
   }
   const b64ToBuf=b=>{const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u;};
+  // App ST (28/11): célula com texto maior que a largura. No modelo da Enel várias células "encolhem para caber"
+  // (a letra fica minúscula e some no PDF). Aqui elas passam a quebrar linha e a altura da linha aumenta.
+  async function ajustaQuebras(zip,doc,C){
+    const spath="xl/styles.xml", f0=zip.file(spath); if(!f0) return;
+    const sdoc=new DOMParser().parseFromString(await f0.async("string"),"application/xml");
+    const xfsEl=sdoc.getElementsByTagNameNS(NS,"cellXfs")[0]; if(!xfsEl) return;
+    const xfs=()=>[...xfsEl.getElementsByTagNameNS(NS,"xf")];
+    const fontsEl=sdoc.getElementsByTagNameNS(NS,"fonts")[0], fonts=fontsEl?[...fontsEl.getElementsByTagNameNS(NS,"font")]:[];
+    const cols=[...doc.getElementsByTagNameNS(NS,"col")].map(c=>({a:+c.getAttribute("min"),b:+c.getAttribute("max"),w:+c.getAttribute("width")}));
+    const largCol=n=>{ const c=cols.find(c=>n>=c.a&&n<=c.b); return c?c.w:8.43; };
+    const merges=[...doc.getElementsByTagNameNS(NS,"mergeCell")].map(x=>x.getAttribute("ref"));
+    const sd=doc.getElementsByTagNameNS(NS,"sheetData")[0], linha=r=>[...sd.children].find(x=>x.getAttribute("r")===String(r));
+    const parte=ref=>{ const m=ref.match(/^([A-Z]+)(\d+)$/); return [colNum(m[1]),+m[2]]; };
+    const novo={}; let mudou=false;
+    Object.keys(C).forEach(ref=>{
+      if(ref==="C16"||!/^[A-Z]+\d+$/.test(ref)||+ref.replace(/[A-Z]+/,"")<20) return;   // cabeçalho (linhas 1–19) fica como o modelo
+      const txt=String(C[ref]||""); if(txt.length<6) return;
+      const [cc,rr]=parte(ref), rowEl=linha(rr); if(!rowEl) return;
+      const c=[...rowEl.children].find(x=>x.getAttribute("r")===ref); if(!c) return;
+      const s=+(c.getAttribute("s")||0), xf=xfs()[s]; if(!xf) return;
+      const al=xf.getElementsByTagNameNS(NS,"alignment")[0];
+      const encolhe=!!al&&al.getAttribute("shrinkToFit")==="1", quebra=!!al&&al.getAttribute("wrapText")==="1";
+      if(!encolhe&&!quebra) return;
+      let c1=cc,c2=cc,r1=rr,r2=rr;
+      merges.forEach(mr=>{ const [a,b]=mr.split(":"); if(!b) return; const [ac,ar]=parte(a),[bc,br]=parte(b);
+        if(cc>=ac&&cc<=bc&&rr>=ar&&rr<=br){ c1=ac;c2=bc;r1=ar;r2=br; } });
+      let larg=0; for(let k=c1;k<=c2;k++) larg+=largCol(k);
+      const fo=fonts[+(xf.getAttribute("fontId")||0)], szEl=fo&&fo.getElementsByTagNameNS(NS,"sz")[0], sz=szEl?+szEl.getAttribute("val"):11;
+      const cpl=Math.max(4,Math.floor(larg*(11/sz)*0.9));   // caracteres por linha, com folga (negrito/maiúsculas)
+      let n=0; txt.split(/\n/).forEach(p=>{ let k=0,cur=0;
+        p.split(/\s+/).filter(Boolean).forEach(w=>{ let L=w.length; while(L>cpl){ k++; L-=cpl; }
+          if(!cur){cur=L;k++;} else if(cur+1+L<=cpl) cur+=1+L; else {k++;cur=L;} });
+        n+=Math.max(k,1); });
+      if(n<=1) return;
+      if(encolhe){
+        if(!(s in novo)){ const cl=xf.cloneNode(true), a2=cl.getElementsByTagNameNS(NS,"alignment")[0];
+          a2.removeAttribute("shrinkToFit"); a2.setAttribute("wrapText","1"); a2.setAttribute("vertical","center");
+          xfsEl.appendChild(cl); novo[s]=xfs().length-1; mudou=true; }
+        c.setAttribute("s",String(novo[s]));
+      }
+      const precisa=n*sz*1.3+3, rows=[]; let atual=0;
+      for(let r=r1;r<=r2;r++){ const el=linha(r), h=el&&el.getAttribute("ht")?+el.getAttribute("ht"):15; rows.push([el,h]); atual+=h; }
+      if(precisa>atual){ const vivos=rows.filter(([el,h])=>el&&h>=6), extra=(precisa-atual)/Math.max(1,vivos.length);
+        vivos.forEach(([el,h])=>{ el.setAttribute("ht",(h+extra).toFixed(2)); el.setAttribute("customHeight","1"); }); }
+    });
+    if(mudou){ xfsEl.setAttribute("count",String(xfs().length));
+      let x=new XMLSerializer().serializeToString(sdoc); if(!/^<\?xml/.test(x)) x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+x;
+      zip.file(spath,x); }
+  }
   async function gerarXlsx(r,m,branco){
     if(typeof JSZip==="undefined") throw new Error("A biblioteca de planilha não carregou. Recarregue a página.");
     const zip=await JSZip.loadAsync(b64ToBuf(document.getElementById("tpl-anexo1").textContent.trim()));
@@ -1440,6 +1493,7 @@ function checaPrazo(aprStr, execStr){
     if(doc.getElementsByTagName("parsererror").length) throw new Error("Modelo do Anexo 1 corrompido.");
     const C=branco?celulasBranco():celulas(r,m); Object.keys(C).forEach(ref=>setCell(doc,ref,C[ref]));
     if(C["C16"]) ajustaDescricao(doc,C["C16"]);
+    if(!branco) await ajustaQuebras(zip,doc,C);
     if(!branco) await poeFotos(zip,doc,fotosDe(r));
     if(!branco) await poeAssinaturas(zip,doc);
     let xml=new XMLSerializer().serializeToString(doc);
