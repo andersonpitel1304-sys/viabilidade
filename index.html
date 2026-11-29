@@ -54,6 +54,21 @@
   #zoomTxt { min-width: 56px; text-align: center; font-weight: bold; }
   #video { touch-action: none; }
   #barra { display: flex; justify-content: space-around; align-items: center; padding: 10px; }
+  #lente { min-width: 72px; }
+  #pontoTxt { margin-top: 6px; background: #222; color: #fff; border-color: #ffcc4d; }
+  #album { display: flex; gap: 6px; overflow-x: auto; padding: 4px 12px 10px; }
+  #album .mini { flex: 0 0 auto; width: 66px; text-align: center; font-size: 11px; color: #ccc; }
+  #album .mini img { width: 66px; height: 88px; object-fit: cover; border-radius: 6px; border: 3px solid #ffcc4d; display: block; }
+  #album .mini.subiu img { border-color: #6fdc8c; }
+  #album .mini span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #visor { position: fixed; inset: 0; background: #000; z-index: 50; display: flex; flex-direction: column; color: #fff; }
+  #visor .topo { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; gap: 8px; }
+  #visor .topo button, #visor .nav button { background: #333; color: #fff; border: 1px solid #555; }
+  #visorArea { flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center; touch-action: pan-x pan-y pinch-zoom; }
+  #visorArea img { max-width: 100%; max-height: 100%; }
+  #visorArea.cheio { display: block; } #visorArea.cheio img { max-width: none; max-height: none; }
+  #visor .nav { display: flex; justify-content: space-between; padding: 10px 12px; gap: 8px; }
+  #visor .nav button { flex: 1; font-size: 20px; }
   #fila { list-style: none; margin: 0; padding: 0 12px 20px; font-size: 14px; }
   #fila li { padding: 4px 0; border-bottom: 1px solid #333; display: flex; justify-content: space-between; gap: 8px; }
   .oculto { display: none !important; }
@@ -244,17 +259,24 @@
   <div class="linha" style="justify-content:space-between">
     <b id="titulo"></b><button id="sair">Voltar</button>
   </div>
-  <div class="linha"><select id="wl"></select></div>
+  <div class="linha" style="display:block"><select id="wl"></select><input id="pontoTxt" class="oculto" maxlength="80" placeholder="O que é este ponto? Ex.: CF 030CF005629 – zona protegida"></div>
   <video id="video" autoplay playsinline muted></video>
   <div id="gps" class="alerta">GPS: procurando sinal…</div>
   <div id="zoomBar" class="oculto"><button id="zoomMenosCam" aria-label="Afastar">−</button><span id="zoomTxt">1,0×</span><button id="zoomMaisCam" aria-label="Aproximar">+</button></div>
   <div id="barra">
     <button id="flash" style="visibility:hidden">Flash</button>
+    <button id="lente" class="oculto">Lente</button>
     <button id="disparo" disabled aria-label="Fotografar">foto</button>
     <button id="proxima">Próxima WL ›</button>
   </div>
+  <div id="album"></div>
   <div id="status" class="alerta" style="padding:0 12px"></div>
   <ul id="fila"></ul>
+</div>
+<div id="visor" class="oculto">
+  <div class="topo"><span id="visorTxt"></span><button id="visorFechar">Fechar</button></div>
+  <div id="visorArea"><img id="visorImg" alt="Foto tirada"></div>
+  <div class="nav"><button id="visorAnt">‹ Anterior</button><button id="visorProx">Próxima ›</button></div>
 </div>
 
 <div id="barraFixa" class="oculto"><button class="amar" id="concluir">Concluir viabilidade</button></div>
@@ -265,7 +287,7 @@
 <script>
 // Endereço do servidor (Apps Script). Não é segredo; a senha fica só no celular.
 var SERVIDOR = 'https://script.google.com/macros/s/AKfycbz8hmbLMHaEJj7Secv24elyApKVqVyBFqDzCiaI7iE1ckiFRSueBUvV5X5NlD265V-Y/exec';
-var MAX_WL = 40, LADO_MAX = 2560, QUALIDADE = 0.85; // 23/11: 4000 px/0,9 levava 20–40 s por foto; reduzido a pedido do Anderson
+var MAX_WL = 40, LADO_MAX = 8192, QUALIDADE = 0.92; // 28/11: sem redução (resolução cheia da câmera), a pedido do Anderson; o carimbo exige regravar o JPEG, em qualidade alta
 
 var stream = null, captura = null, pos = null, vigia = null, flashLigado = false;
 var enviando = false, db = null, enviadas = [];
@@ -302,20 +324,25 @@ function aviso(t) { $('aviso').textContent = t; mostrar('aviso', true); clearTim
 function preencherWL(lista) {
   var sel = $('wl'), antes = sel.value; sel.innerHTML = '';
   lista.forEach(function (v) { var o = document.createElement('option'); o.value = o.textContent = v; sel.appendChild(o); });
-  if (lista.indexOf(antes) >= 0) sel.value = antes;
+  if (lista[0] && lista[0].indexOf('GER') !== 0) { var o = document.createElement('option'); o.value = 'PONTO'; o.textContent = 'Outro ponto (digitar)…'; sel.appendChild(o); }
+  if (antes && (lista.indexOf(antes) >= 0 || (antes === 'PONTO' && sel.querySelector('option[value=PONTO]')))) sel.value = antes;
+  mostrarPonto();
 }
+function mostrarPonto() { var e = document.getElementById('pontoTxt'); if (e) mostrar('pontoTxt', document.getElementById('wl').value === 'PONTO'); }
+function rotuloWL(it) { return it.wl === 'PONTO' ? 'PONTO: ' + (it.ponto || '') : it.wl; }
 var LISTA_WL = []; for (var i = 1; i <= MAX_WL; i++) LISTA_WL.push('WL' + dois(i));
 preencherWL(LISTA_WL);
 
 // ---------- Banco do celular (IndexedDB): fotos e visitas esperando sinal ----------
 function abrirBanco() {
   return new Promise(function (ok, falha) {
-    var req = indexedDB.open('viabilidade', 3);
+    var req = indexedDB.open('viabilidade', 4);
     req.onupgradeneeded = function () {
       var b = req.result;
       if (!b.objectStoreNames.contains('fila')) b.createObjectStore('fila', { keyPath: 'idFoto' });
       if (!b.objectStoreNames.contains('visitas')) b.createObjectStore('visitas', { keyPath: 'idVisita' });
       if (!b.objectStoreNames.contains('croquis')) b.createObjectStore('croquis', { keyPath: 'obra' });
+      if (!b.objectStoreNames.contains('album')) b.createObjectStore('album', { keyPath: 'idFoto' });
     };
     req.onsuccess = function () { ok(req.result); };
     req.onerror = function () { falha(req.error); };
@@ -1242,29 +1269,77 @@ function concluirGerador() {
 
 // ---------- Câmera ----------
 $('abrirCamera').onclick = function () { CAM = null; preencherWL(LISTA_WL); mostrar('proxima', true); abrirCamera(); };
-$('sair').onclick = function () { fecharCamera(); telas('telaObra'); resumoFotos(); if (MODO === 'GER') desenharGerador(); if (MODO === 'ENC') desenharEnc(); };
-$('proxima').onclick = function () { var s = $('wl'); if (s.selectedIndex < s.options.length - 1) s.selectedIndex++; atualizarTitulo(); };
-$('wl').onchange = atualizarTitulo;
+$('sair').onclick = function () { mostrar('visor', false); fecharCamera(); telas('telaObra'); resumoFotos(); if (MODO === 'GER') desenharGerador(); if (MODO === 'ENC') desenharEnc(); };
+$('proxima').onclick = function () { var s = $('wl'); if (s.selectedIndex < s.options.length - 1 && s.options[s.selectedIndex + 1].value !== 'PONTO') s.selectedIndex++; mostrarPonto(); atualizarTitulo(); };
+$('wl').onchange = function () { mostrarPonto(); atualizarTitulo(); if ($('wl').value === 'PONTO') $('pontoTxt').focus(); };
+$('pontoTxt').oninput = atualizarTitulo;
 $('disparo').onclick = fotografar;
 $('flash').onclick = function () {
   flashLigado = !flashLigado;
   stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: flashLigado }] }).catch(function () {});
   $('flash').textContent = flashLigado ? 'Flash ON' : 'Flash';
 };
-function atualizarTitulo() { $('titulo').textContent = OBRA.obra + ' · ' + $('wl').value + (CAM && CAM.rotulo ? ' · ' + CAM.rotulo : ''); }
+function atualizarTitulo() { $('titulo').textContent = OBRA.obra + ' · ' + ($('wl').value === 'PONTO' ? 'Outro ponto' : $('wl').value) + (CAM && CAM.rotulo ? ' · ' + CAM.rotulo : ''); }
 
+// ---------- Lente: usa a câmera traseira PRINCIPAL (1×). Alguns Android abriam a grande-angular (0,5×), sem foco de perto. ----------
+var LENTES = [], LENTE_ID = guardado('lente') || '';
+function pedirStream() {
+  var v = { width: { ideal: 4096 }, height: { ideal: 3072 }, zoom: true };
+  if (LENTE_ID) v.deviceId = { exact: LENTE_ID }; else v.facingMode = { ideal: 'environment' };
+  return navigator.mediaDevices.getUserMedia({ audio: false, video: v }).catch(function (e) {
+    if (LENTE_ID) { LENTE_ID = ''; guardado('lente', null); return pedirStream(); }
+    throw e;
+  });
+}
+function numLente(d) { var m = /camera2?\s*(\d+)/i.exec(d.label || ''); return m ? parseInt(m[1], 10) : 99; }
+function listarLentes() {
+  if (!navigator.mediaDevices.enumerateDevices) return Promise.resolve([]);
+  return navigator.mediaDevices.enumerateDevices().then(function (ds) {
+    var cams = ds.filter(function (d) { return d.kind === 'videoinput'; });
+    var tras = cams.filter(function (d) { return /back|rear|tras|environment/i.test(d.label || ''); });
+    LENTES = (tras.length ? tras : cams).sort(function (a, b) { return numLente(a) - numLente(b); });
+    return LENTES;
+  });
+}
+function usarStream(s) {
+  stream = s; $('video').srcObject = s;
+  var trilha = s.getVideoTracks()[0];
+  captura = null;
+  if (window.ImageCapture) { try { captura = new ImageCapture(trilha); } catch (e) {} }
+  var cap = trilha.getCapabilities ? trilha.getCapabilities() : {};
+  flashLigado = false; $('flash').textContent = 'Flash';
+  $('flash').style.visibility = cap.torch ? 'visible' : 'hidden';
+  prepararZoom(trilha, cap);
+  var i = LENTES.map(function (d) { return d.deviceId; }).indexOf((trilha.getSettings && trilha.getSettings().deviceId) || LENTE_ID);
+  $('lente').textContent = 'Lente ' + (i >= 0 ? i + 1 : 1) + '/' + LENTES.length;
+  mostrar('lente', LENTES.length > 1);
+}
+function trocarLente(id) {
+  LENTE_ID = id; guardado('lente', id);
+  if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+  return pedirStream().then(usarStream);
+}
+$('lente').onclick = function () {
+  if (LENTES.length < 2) return;
+  var atual = stream && stream.getVideoTracks()[0].getSettings ? stream.getVideoTracks()[0].getSettings().deviceId : LENTE_ID;
+  var i = LENTES.map(function (d) { return d.deviceId; }).indexOf(atual);
+  trocarLente(LENTES[(i + 1) % LENTES.length].deviceId).catch(function (e) { aviso('Não deu para trocar a lente (' + e.name + ').'); });
+};
 function abrirCamera() {
-  navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 3072 }, zoom: true } })
-  .then(function (s) {
-    stream = s; $('video').srcObject = s;
-    telas('telaCamera'); atualizarTitulo();
-    var trilha = s.getVideoTracks()[0];
-    captura = null;
-    if (window.ImageCapture) { try { captura = new ImageCapture(trilha); } catch (e) {} }
-    var cap = trilha.getCapabilities ? trilha.getCapabilities() : {};
-    $('flash').style.visibility = cap.torch ? 'visible' : 'hidden';
-    prepararZoom(trilha, cap);
-    iniciarGps(); desenharFila();
+  pedirStream().then(function (s) {
+    telas('telaCamera'); atualizarTitulo(); mostrarPonto();
+    return listarLentes().then(function () {
+      var atual = s.getVideoTracks()[0].getSettings ? s.getVideoTracks()[0].getSettings().deviceId : '';
+      if (!LENTE_ID && LENTES.length > 1 && LENTES[0].deviceId && LENTES[0].deviceId !== atual) {
+        s.getTracks().forEach(function (t) { t.stop(); });
+        LENTE_ID = LENTES[0].deviceId; guardado('lente', LENTE_ID);
+        return pedirStream();
+      }
+      return s;
+    });
+  }).then(function (s) {
+    usarStream(s);
+    iniciarGps(); desenharFila(); desenharAlbum();
   }).catch(function (e) { aviso('Câmera bloqueada (' + e.name + '). Libere a câmera para este site nas configurações do Chrome.'); });
 }
 // ---------- Zoom da câmera (Chrome Android) ----------
@@ -1310,7 +1385,7 @@ function iniciarGps() {
   { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
 }
 function gpsMsg(t, c) { $('gps').textContent = t; $('gps').className = c; }
-function obterFotoCrua() { if (ZOOM_CAM && ZOOM_CAM.valor > ZOOM_CAM.min + 1e-6) return quadroDoVideo(); return captura ? captura.takePhoto().catch(function () { return quadroDoVideo(); }) : quadroDoVideo(); }
+function obterFotoCrua() { return captura ? captura.takePhoto().catch(function () { return quadroDoVideo(); }) : quadroDoVideo(); }
 function quadroDoVideo() {
   var v = $('video'), c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
   c.getContext('2d').drawImage(v, 0, 0);
@@ -1318,19 +1393,68 @@ function quadroDoVideo() {
 }
 function fotografar() {
   if (!pos) return;
-  var p = pos, agora = new Date(), wl = $('wl').value;
+  var p = pos, agora = new Date(), wl = $('wl').value, ponto = wl === 'PONTO' ? $('pontoTxt').value.trim() : '';
+  if (wl === 'PONTO' && !ponto) { $('status').textContent = 'Digite o que é este ponto antes de fotografar.'; $('status').className = 'erro'; $('pontoTxt').focus(); return; }
+  var idFoto = OBRA.norm + '-' + agora.getTime() + '-' + Math.random().toString(36).slice(2, 7), cruaFoto = null;
   $('disparo').disabled = true;
   $('flashTela').style.opacity = 0.7; setTimeout(function () { $('flashTela').style.opacity = 0; }, 120);
   obterFotoCrua().then(function (blob) {
+    cruaFoto = blob;
     return por('fila', {
-      idFoto: OBRA.norm + '-' + agora.getTime() + '-' + Math.random().toString(36).slice(2, 7),
+      idFoto: idFoto, ponto: ponto,
       obra: OBRA.norm, obraTexto: OBRA.obra, idVisita: CAM ? RASCG.idVisita : (MODO === 'ENC' ? RASCE.idVisita : RASC.idVisita), wl: wl, crua: blob, nome: guardado('nome') || '',
       tipoVisita: CAM ? 'GERADOR' : (MODO === 'ENC' ? 'ENCERRAMENTO' : 'VIABILIDADE'), rotulo: CAM ? CAM.rotulo : (MODO === 'ENC' ? 'ENCERRAMENTO' : ''),
       lat: p.coords.latitude, lng: p.coords.longitude, prec: Math.round(p.coords.accuracy), horaCel: dataHora(agora), criado: agora.getTime()
     });
-  }).then(function () { $('disparo').disabled = false; desenharFila(); enviarTudo(); })
+  }).then(function () {
+    $('disparo').disabled = false; desenharFila(); enviarTudo();
+    return guardarNoAlbum({ idFoto: idFoto, obra: OBRA.norm, wl: wl, ponto: ponto, hora: dataHora(agora), criado: agora.getTime() }, cruaFoto);
+  })
   .catch(function (e) { $('status').textContent = 'Erro ao fotografar: ' + e; $('status').className = 'erro'; $('disparo').disabled = false; });
 }
+
+// ---------- Álbum: conferir as fotos tiradas (cópia reduzida só no celular; nada é apagado do Drive) ----------
+var ALBUM = [], VISOR_I = 0, URLS = {};
+function previa(blob) {
+  return createImageBitmap(blob).then(function (img) {
+    var esc = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    c.width = Math.round(img.width * esc); c.height = Math.round(img.height * esc);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return new Promise(function (ok) { c.toBlob(ok, 'image/jpeg', 0.85); });
+  });
+}
+function guardarNoAlbum(a, blob) {
+  if (!blob || !db) return Promise.resolve();
+  return previa(blob).then(function (pv) { a.prev = pv; return por('album', a); }).then(desenharAlbum).catch(function () {});
+}
+function urlDe(a) { if (!URLS[a.idFoto]) URLS[a.idFoto] = URL.createObjectURL(a.prev); return URLS[a.idFoto]; }
+function marcarSubiu(id) { if (!db) return; tx('album', 'readwrite', function (s) { var r = s.get(id); r.onsuccess = function () { if (r.result) { r.result.subiu = true; s.put(r.result); } }; return r; }).then(desenharAlbum).catch(function () {}); }
+function limparAlbum() { if (!db) return; var lim = Date.now() - 3 * 86400000; todos('album').then(function (l) { l.forEach(function (a) { if (a.criado < lim) tirar('album', a.idFoto); }); }).catch(function () {}); }
+function desenharAlbum() {
+  if (!db || !OBRA) return Promise.resolve();
+  return todos('album').then(function (l) {
+    ALBUM = l.filter(function (a) { return a.obra === OBRA.norm; }).sort(function (a, b) { return b.criado - a.criado; });
+    var box = $('album'); box.innerHTML = '';
+    ALBUM.forEach(function (a, i) {
+      var d = el('div', 'mini' + (a.subiu ? ' subiu' : '')), im = document.createElement('img');
+      im.src = urlDe(a); im.alt = rotuloWL(a); d.appendChild(im); d.appendChild(el('span', '', (a.wl === 'PONTO' ? 'Ponto' : a.wl) + ' ' + a.hora.slice(11, 16)));
+      d.onclick = function () { abrirVisor(i); }; box.appendChild(d);
+    });
+  });
+}
+function abrirVisor(i) {
+  if (!ALBUM.length) return;
+  VISOR_I = Math.max(0, Math.min(ALBUM.length - 1, i)); var a = ALBUM[VISOR_I];
+  $('visorImg').src = urlDe(a); $('visorArea').classList.remove('cheio');
+  $('visorTxt').textContent = (VISOR_I + 1) + '/' + ALBUM.length + ' · ' + rotuloWL(a) + ' · ' + a.hora.slice(11) + (a.subiu ? ' · no Drive ✓' : ' · aguardando envio');
+  mostrar('visor', true);
+}
+$('visorFechar').onclick = function () { mostrar('visor', false); };
+$('visorAnt').onclick = function () { abrirVisor(VISOR_I - 1); };
+$('visorProx').onclick = function () { abrirVisor(VISOR_I + 1); };
+$('visorImg').onclick = function () { $('visorArea').classList.toggle('cheio'); };
+(function () { var x0 = null; $('visorArea').addEventListener('touchstart', function (e) { x0 = e.touches.length === 1 && !$('visorArea').classList.contains('cheio') ? e.touches[0].clientX : null; }, { passive: true });
+  $('visorArea').addEventListener('touchend', function (e) { if (x0 === null) return; var dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 60) abrirVisor(VISOR_I + (dx < 0 ? 1 : -1)); x0 = null; }, { passive: true }); })();
 
 // ---------- Carimbo ----------
 function quebrar(g, texto, largura) {
@@ -1348,7 +1472,7 @@ function carimbarFoto(it) {
     var fonte = Math.max(18, Math.round(w / 38)), pad = Math.round(fonte * 0.6), alt = fonte * 1.3;
     g.font = 'bold ' + fonte + 'px Arial, sans-serif';
     var largura = w - pad * 2;
-    var linhas = [].concat(quebrar(g, it.horaCel + '  ·  ' + it.nome, largura), quebrar(g, it.endereco || 'Endereço não localizado', largura), quebrar(g, (it.obraTexto || it.obra) + '  ·  ' + it.wl + (it.rotulo ? '  ·  ' + it.rotulo : ''), largura));
+    var linhas = [].concat(quebrar(g, it.horaCel + '  ·  ' + it.nome, largura), quebrar(g, it.endereco || 'Endereço não localizado', largura), quebrar(g, (it.obraTexto || it.obra) + '  ·  ' + rotuloWL(it) + (it.rotulo ? '  ·  ' + it.rotulo : ''), largura));
     var pequena = Math.round(fonte * 0.75);
     var coord = it.lat.toFixed(6) + ', ' + it.lng.toFixed(6) + '  (±' + it.prec + ' m)';
     var caixa = linhas.length * alt + pequena * 1.4 + pad * 2;
@@ -1375,7 +1499,7 @@ function desenharFila() {
   return todos('fila').then(function (itens) {
     var ul = $('fila'); ul.innerHTML = '';
     itens.sort(function (a, b) { return b.criado - a.criado; }).forEach(function (it) {
-      var li = el('li'); li.appendChild(el('span', '', it.wl + ' · ' + it.horaCel.slice(11)));
+      var li = el('li'); li.appendChild(el('span', '', rotuloWL(it) + ' · ' + it.horaCel.slice(11)));
       li.appendChild(el('span', it.erro ? 'erro' : 'alerta', it.erro ? it.erro : (it.endereco === undefined ? 'aguardando sinal (endereço e carimbo)' : 'aguardando envio')));
       ul.appendChild(li);
     });
@@ -1403,10 +1527,10 @@ function processarFoto(it) {
     });
   }
   return passo.then(function () { return carimbarFoto(it); }).then(paraBase64).then(function (b64) {
-    return chamar({ acao: 'foto', obra: it.obra, obraTexto: it.obraTexto, idVisita: it.idVisita, wl: it.wl, base64: b64,
+    return chamar({ acao: 'foto', obra: it.obra, obraTexto: it.obraTexto, idVisita: it.idVisita, wl: it.wl, ponto: it.ponto || '', base64: b64,
       lat: it.lat, lng: it.lng, prec: it.prec, horaCel: it.horaCel, idFoto: it.idFoto, endereco: it.endereco, tipoVisita: it.tipoVisita || 'VIABILIDADE' });
   }).then(function (r) {
-    if (!r.ok) throw { servidor: r.erro }; enviadas.push(r.nome);
+    if (!r.ok) throw { servidor: r.erro }; enviadas.push(r.nome); marcarSubiu(it.idFoto);
     if (it.tipoVisita === 'ENCERRAMENTO') {
       var k = 'rasce_' + it.obra, re = guardadoJ(k);
       if (re && re.idVisita === it.idVisita) { re.enviadas = (re.enviadas || []).concat([it.wl]); guardadoJ(k, re); if (RASCE && RASCE.idVisita === re.idVisita) RASCE.enviadas = re.enviadas; }
@@ -1454,7 +1578,7 @@ setInterval(enviarTudo, 30000);
 
 INI = guardadoJ('inicio');
 abrirBanco().then(function (b) {
-  db = b; telaInicial(); desenharFila();
+  db = b; telaInicial(); desenharFila(); limparAlbum();
   carregarIndiceCroquis().then(function () { if (!$('telaObras').classList.contains('oculto')) desenharObras(); });
   if (guardado('token')) { var pi = carregarInicio(); ultimaCarga = Date.now(); if (prefGuardada()) pi.then(function () { abrirProgDoV2(); }); }
   enviarTudo();
