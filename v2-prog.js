@@ -13,7 +13,7 @@
   function somaDias(iso, n) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); if (!m) return ''; const d = new Date(+m[1], +m[2] - 1, +m[3] + n); if (isNaN(d)) return '';
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   const V2 = () => window.V2PROG || null;
-  let DIA = null, OBRA = null, SEL = {}, MANUAL = false, PLANO = null, FEIRA_LIB = null;
+  let DIA = null, OBRA = null, SEL = {}, MANUAL = false, PLANO = null, FEIRA_LIB = null, FERIAS = null;
 
   function aviso(t, tipo) { const el = $('pgMsg'); el.hidden = !t; el.className = 'status ' + (tipo || 's-ok'); el.textContent = t || ''; }
   function msgErro(e) {
@@ -27,6 +27,36 @@
     const g = nrm(grade).split(' ').filter(Boolean), d = nrm(String(descr || '').split('(')[0]).split(' ').filter(Boolean);
     return g.length > 0 && d.length > 0 && g[0] === d[0] && g.every(w => d.indexOf(w) >= 0);
   }
+  // ---- Férias dos encarregados (29/11): quem está de férias na data não pode ser responsável nem suplente ----
+  function mesmoNome(a, b) { return encarregadoBate(a, b) || encarregadoBate(b, a); }
+  function deFerias(nome, data) {
+    if (!FERIAS || !nome || !data) return null;
+    return FERIAS.periodos.find(p => p.de <= data && p.ate >= data && mesmoNome(p.nome, nome)) || null;
+  }
+  function carregarFerias() { return STV2.chamar({ acao: 'ferias_dados' }).then(r => { FERIAS = r && r.ok && Array.isArray(r.periodos) ? r : FERIAS; avisoDescritivo(); return FERIAS; }).catch(() => FERIAS); }
+  const fTxt = (p) => brData(p.de).slice(0, 5) + ' a ' + brData(p.ate).slice(0, 5) + (p.substituto ? ' · substituto: ' + p.substituto : ' · sem substituto cadastrado');
+  function bloqueiosFerias() {
+    if (!DIA) return [];
+    const B = [], st = V2() ? V2().estado() : {};
+    [['Responsável', st.dResp], ['Suplente', st.dSupl]].forEach(([q, n]) => { const p = deFerias(n, DIA.data); if (p) B.push(q + ' do descritivo (' + String(n).split('(')[0].trim() + ') está de férias em ' + brData(DIA.data) + ' (' + fTxt(p) + '). Troque no descritivo e gere a Pré-APR de novo.'); });
+    Object.keys(SEL).forEach(k => { const s = SEL[k]; if (s.papel !== 'R' && s.papel !== 'S') return;
+      const t = DIA.turmas.find(t => String(t.linha) === k); const p = t && deFerias(t.enc, DIA.data);
+      if (p) B.push((s.papel === 'R' ? 'Responsável' : 'Suplente') + ' ' + t.cod + ' ' + t.enc + ' está de férias (' + fTxt(p) + '). A turma pode rodar, mas como A (apoio).'); });
+    return B;
+  }
+  // aviso no próprio descritivo (campos Responsável/Suplente), já na hora de escolher
+  function avisoDescritivo() {
+    [['dResp', 'Responsável'], ['dSupl', 'Suplente']].forEach(([id, q]) => {
+      const sel = document.getElementById(id); if (!sel) return;
+      let av = document.getElementById('fer-' + id);
+      if (!av) { av = document.createElement('p'); av.id = 'fer-' + id; av.className = 'status s-bad'; av.hidden = true; sel.closest('label').insertAdjacentElement('afterend', av); }
+      const ex = (document.getElementById('dExec') || {}).value, p = deFerias(sel.value, ex);
+      av.hidden = !p; if (p) av.textContent = q + ' de férias na execução prevista (' + fTxt(p) + ').';
+    });
+  }
+  ['dResp', 'dSupl', 'dExec'].forEach(id => document.addEventListener('change', e => { if (e.target && e.target.id === id) avisoDescritivo(); }));
+  setTimeout(carregarFerias, 1500);
+
   function horario(forca) { const n = $('pgTurno').value === 'N'; if (forca || !$('pgIni').value) { $('pgIni').value = n ? '23:00' : '10:30'; $('pgFim').value = n ? '03:00' : '14:30'; } }
   function preencherDoDescritivo() {
     const v = V2(); if (!v) return; const st = v.estado();
@@ -50,14 +80,15 @@
     if (!proj) { aviso('Coloque pelo menos um projeto no descritivo.', 's-warn'); return; }
     aviso('Lendo a grade do dia e a obra…', 's-none'); $('pgBloco').hidden = true; $('pgObra').hidden = true; $('pgAlertas').innerHTML = '';
     try {
-      const [d, o] = await Promise.all([STV2.chamar({ acao: 'prog_dia', data, turno }), STV2.chamar({ acao: 'prog_obra', data, turno, obra: proj })]);
+      const [d, o] = await Promise.all([STV2.chamar({ acao: 'prog_dia', data, turno }), STV2.chamar({ acao: 'prog_obra', data, turno, obra: proj }), carregarFerias()]);
       DIA = d; OBRA = o; FEIRA_LIB = null;
       SEL = {}; MANUAL = false;
       // obra já no dia: traz o % de cada turma; senão, responsável e suplente do descritivo
       o.noDia.forEach(x => d.turmas.forEach(t => { if (t.linha === x.linha || t.linhaSinergia === x.linha) SEL[t.linha] = { pct: pctTxt(x.pct), papel: 'A' }; }));
       const st = V2() ? V2().estado() : {};
       if (!o.noDia.length) [['R', st.dResp], ['S', st.dSupl]].forEach(([p, n]) => {
-        if (!n) return; const t = d.turmas.find(t => encarregadoBate(t.enc, n) && livre(t).ok); if (t && !SEL[t.linha]) SEL[t.linha] = { pct: '', papel: p };
+        if (!n) return; let nome = n; const fp = deFerias(n, d.data); if (fp) { if (!fp.substituto) return; nome = fp.substituto; }   // de férias: usa o substituto
+        const t = d.turmas.find(t => encarregadoBate(t.enc, nome) && livre(t).ok && !deFerias(t.enc, d.data)); if (t && !SEL[t.linha]) SEL[t.linha] = { pct: '', papel: p };
       });
       $('pgTotal').value = pctTxt(o.saldo);
       horario(false);
@@ -77,7 +108,7 @@
   }
   const soma = () => Object.values(SEL).reduce((s, x) => s + (numBR(x.pct) || 0), 0);
   function alertas() {
-    const A = OBRA.alertas.filter(a => !(OBRA.feira && a.codigo === 'FEIRA')).map(a => [a.nivel === 'ALTO' ? 'ALTO' : (a.nivel === 'BAIXO' ? 'BAIXO' : 'MÉDIO'), a.msg]);
+    const A = bloqueiosFerias().map(t => ['ALTO', '🔒 FÉRIAS: ' + t]).concat(OBRA.alertas.filter(a => !(OBRA.feira && a.codigo === 'FEIRA')).map(a => [a.nivel === 'ALTO' ? 'ALTO' : (a.nivel === 'BAIXO' ? 'BAIXO' : 'MÉDIO'), a.msg]));
     const v = V2(), st = v ? v.estado() : {};
     const vi = somaDias(st.dApr, 45);
     if (vi) { if (vi < DIA.data) A.push(['ALTO', 'Pré-APR vence em ' + brData(vi) + ', antes da data programada.']); }
@@ -155,6 +186,7 @@
   // ---- gravação: confirma na tela; acima do saldo exige marcar a caixa ----
   $('pgGravar').addEventListener('click', () => {
     if (!DIA || !OBRA) return;
+    const bf = bloqueiosFerias(); if (bf.length) { aviso('Encarregado de férias como responsável/suplente: ' + bf[0], 's-bad'); return; }
     if (OBRA.feira && !FEIRA_LIB) { aviso('Feira no local: diurno bloqueado. Use "Liberar feira" se a feira não atrapalha.', 's-bad'); return; }
     if (!$('pgIni').value || !$('pgFim').value) { aviso('Coloque os horários.', 's-warn'); return; }
     const itens = Object.keys(SEL).map(k => ({ t: DIA.turmas.find(t => String(t.linha) === k), pct: numBR(SEL[k].pct) || 0, papel: SEL[k].papel })).filter(x => x.t && x.pct > 0);
