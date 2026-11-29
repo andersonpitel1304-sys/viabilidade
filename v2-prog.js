@@ -13,7 +13,7 @@
   function somaDias(iso, n) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); if (!m) return ''; const d = new Date(+m[1], +m[2] - 1, +m[3] + n); if (isNaN(d)) return '';
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   const V2 = () => window.V2PROG || null;
-  let DIA = null, OBRA = null, SEL = {}, MANUAL = false, PLANO = null;
+  let DIA = null, OBRA = null, SEL = {}, MANUAL = false, PLANO = null, FEIRA_LIB = null;
 
   function aviso(t, tipo) { const el = $('pgMsg'); el.hidden = !t; el.className = 'status ' + (tipo || 's-ok'); el.textContent = t || ''; }
   function msgErro(e) {
@@ -51,7 +51,7 @@
     aviso('Lendo a grade do dia e a obra…', 's-none'); $('pgBloco').hidden = true; $('pgObra').hidden = true; $('pgAlertas').innerHTML = '';
     try {
       const [d, o] = await Promise.all([STV2.chamar({ acao: 'prog_dia', data, turno }), STV2.chamar({ acao: 'prog_obra', data, turno, obra: proj })]);
-      DIA = d; OBRA = o;
+      DIA = d; OBRA = o; FEIRA_LIB = null;
       SEL = {}; MANUAL = false;
       // obra já no dia: traz o % de cada turma; senão, responsável e suplente do descritivo
       o.noDia.forEach(x => d.turmas.forEach(t => { if (t.linha === x.linha || t.linhaSinergia === x.linha) SEL[t.linha] = { pct: pctTxt(x.pct), papel: 'A' }; }));
@@ -77,7 +77,7 @@
   }
   const soma = () => Object.values(SEL).reduce((s, x) => s + (numBR(x.pct) || 0), 0);
   function alertas() {
-    const A = OBRA.alertas.map(a => [a.nivel === 'ALTO' ? 'ALTO' : (a.nivel === 'BAIXO' ? 'BAIXO' : 'MÉDIO'), a.msg]);
+    const A = OBRA.alertas.filter(a => !(OBRA.feira && a.codigo === 'FEIRA')).map(a => [a.nivel === 'ALTO' ? 'ALTO' : (a.nivel === 'BAIXO' ? 'BAIXO' : 'MÉDIO'), a.msg]);
     const v = V2(), st = v ? v.estado() : {};
     const vi = somaDias(st.dApr, 45);
     if (vi) { if (vi < DIA.data) A.push(['ALTO', 'Pré-APR vence em ' + brData(vi) + ', antes da data programada.']); }
@@ -89,7 +89,13 @@
     if (!$('pgQ').value.trim() && $('pgM').value !== 'LIVRE') A.push(['MÉDIO', 'Equipamento a desligar (zona protegida) vazio.']);
     return A;
   }
-  function desenharAlertas() { if (OBRA && DIA) $('pgAlertas').innerHTML = alertas().map(([n, t]) => `<p class="status ${n === 'ALTO' ? 's-bad' : n === 'MÉDIO' ? 's-warn' : 's-none'}">${esc(t)}</p>`).join(''); }
+  function feiraHtml() {   // trava da feira (28/11): diurno bloqueado até liberar com motivo
+    const f = OBRA && OBRA.feira; if (!f) return '';
+    const q = esc(f.dia + (f.periodo ? ', ' + f.periodo.toLowerCase() : ''));
+    return FEIRA_LIB ? `<p class="status s-warn" id="pgFeira">Feira no local (${q}) <b>liberada</b>: ${esc(FEIRA_LIB)}</p>`
+      : `<p class="status s-bad" id="pgFeira">🔒 <b>NÃO PODE PROGRAMAR: feira no local (${q}).</b> Diurno bloqueado. <button type="button" class="copy" id="pgFeiraLib">Liberar feira</button></p>`;
+  }
+  function desenharAlertas() { if (OBRA && DIA) $('pgAlertas').innerHTML = feiraHtml() + alertas().map(([n, t]) => `<p class="status ${n === 'ALTO' ? 's-bad' : n === 'MÉDIO' ? 's-warn' : 's-none'}">${esc(t)}</p>`).join(''); }
   function desenharObra() {
     const o = OBRA, el = $('pgObra'); el.hidden = false;
     el.innerHTML = `<b>${esc(o.obra.obra)}</b> · executado ${pctTxt(o.obra.pctExec || 0)}% · programado em outras datas ${pctTxt(o.progFuturo)}% · <b>saldo ${pctTxt(o.saldo)}%</b>` +
@@ -149,6 +155,7 @@
   // ---- gravação: confirma na tela; acima do saldo exige marcar a caixa ----
   $('pgGravar').addEventListener('click', () => {
     if (!DIA || !OBRA) return;
+    if (OBRA.feira && !FEIRA_LIB) { aviso('Feira no local: diurno bloqueado. Use "Liberar feira" se a feira não atrapalha.', 's-bad'); return; }
     if (!$('pgIni').value || !$('pgFim').value) { aviso('Coloque os horários.', 's-warn'); return; }
     const itens = Object.keys(SEL).map(k => ({ t: DIA.turmas.find(t => String(t.linha) === k), pct: numBR(SEL[k].pct) || 0, papel: SEL[k].papel })).filter(x => x.t && x.pct > 0);
     if (!itens.length) { aviso('Marque ao menos uma turma com %.', 's-warn'); return; }
@@ -169,7 +176,8 @@
     try {
       const r = await STV2.chamar({ acao: 'prog_gravar', data: DIA.data, turno: DIA.turno, obra: OBRA.obra.obra,
         itens: PLANO.itens.map(x => ({ linha: x.t.linha, pct: x.pct, papel: x.papel })),
-        m: $('pgM').value, q: $('pgQ').value.trim(), r: $('pgR').value.trim(), inicio: $('pgIni').value, fim: $('pgFim').value, acimaSaldo: PLANO.acima });
+        m: $('pgM').value, q: $('pgQ').value.trim(), r: $('pgR').value.trim(), inicio: $('pgIni').value, fim: $('pgFim').value, acimaSaldo: PLANO.acima,
+        liberarFeira: !!FEIRA_LIB, motivoFeira: FEIRA_LIB || '' });
       res.innerHTML = (r.gravadas || []).map(g => `<p class="status ${g.ok ? 's-ok' : 's-bad'}">${g.ok ? '✓' : '✗'} ${esc(g.cod + ' ' + g.enc)} · ${pctTxt(g.pct)}% · linha ${g.linha}${g.sinergia ? ' (sinergia)' : ''}</p>`).join('') +
         `<p class="status s-ok">Gravado na aba ${esc(r.aba)}.</p>`;
     } catch (e) {
@@ -177,6 +185,13 @@
     }
     $('pgConf').hidden = true; b.disabled = false; $('pgVolta').disabled = false; $('pgGravar').disabled = false; PLANO = null;
     const guarda = res.innerHTML; await carregar(); $('pgRes').innerHTML = guarda;
+  });
+
+  $('pgAlertas').addEventListener('click', e => {
+    if (!e.target || e.target.id !== 'pgFeiraLib') return;
+    const m = prompt('Liberar a feira para este dia?\n\nEscreva o motivo (ex.: feira suspensa, feriado, feira só em outro trecho da rua). Fica registrado com o seu nome.');
+    if (!m || !m.trim()) { aviso('Feira continua bloqueada.', 's-warn'); return; }
+    FEIRA_LIB = m.trim(); desenharAlertas(); aviso('');
   });
 
   setTimeout(() => { try { preencherDoDescritivo(); } catch (e) {} }, 800);
