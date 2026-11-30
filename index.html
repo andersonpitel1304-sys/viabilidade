@@ -106,6 +106,10 @@
   .tile b { display: block; font-size: 26px; color: #001A38; line-height: 1.1; }
   .tile span { font-size: 11px; color: #556; }
   .tile.foco { border: 2px solid #FFC20E; background: #fffbea; }
+  #alertaGer { border-left: 5px solid #FFC20E; background: #fffbea; cursor: pointer; margin: 8px 0; }
+  #alertaGer.urgente { border-left-color: #D7262E; background: #fdeeee; }
+  #alertaGer b { color: #001A38; }
+  .pill.vermelha { background: #fdeeee; color: #b3141c; }
   #barraMeta { height: 10px; background: #e8edf3; border-radius: 6px; overflow: hidden; }
   #barraMeta div { height: 100%; background: #16884A; width: 0; transition: width .4s; }
   #aviso { position: fixed; left: 12px; right: 12px; bottom: 76px; background: #001A38; color: #fff; padding: 10px 12px; border-radius: 8px; font-size: 15px; z-index: 9; }
@@ -138,13 +142,18 @@
       <div class="tile" id="tEsc"><b id="pEsc">0</b><span>concluir no escritório</span></div>
       <div class="tile" id="tDisp"><b id="pDisp">0</b><span>disponíveis para pegar</span></div>
       <div class="tile" id="tMes"><b id="pMes">0</b><span>feitas no mês</span></div>
-      <div class="tile" id="tTot"><b id="pTot">0</b><span>total feitas</span></div>
       <div class="tile" id="tUpsMes"><b id="pUpsMes">0</b><span>UPS no mês</span></div>
-      <div class="tile" id="tUpsTot"><b id="pUpsTot">0</b><span>UPS total</span></div>
-      <div class="tile" id="tSemUps"><b id="pSemUps">0</b><span>do mês sem UPS lançada</span></div>
     </div>
     <div id="barraMeta"><div></div></div>
     <div id="textoMeta" class="sub" style="margin-top:4px"></div>
+  </div>
+  <div id="alertaGer" class="card oculto"></div>
+  <div id="secGer">
+    <h3 style="margin:14px 2px 4px">Gerador: agendar visita <span id="nGerAg" class="pill"></span></h3>
+    <div class="sub" style="margin:0 2px 4px">Aguardando data na planilha da Essencial. Prazo: 5 dias úteis antes da programação. <a id="linkGer" href="#" target="_blank" rel="noopener">Abrir planilha da Essencial</a></div>
+    <div id="listaGerAg"></div>
+    <h3 style="margin:14px 2px 4px">Gerador: visitas agendadas <span id="nGerVis" class="pill"></span></h3>
+    <div id="listaGerVis"></div>
   </div>
   <h3 style="margin:14px 2px 4px">Ir a campo <span id="nPend" class="pill"></span></h3>
   <div id="listaPend"></div>
@@ -156,8 +165,6 @@
   <div id="listaDisp"></div>
   <h3 style="margin:14px 2px 4px">Feitas nos últimos 45 dias <span id="nFeitas" class="pill"></span></h3>
   <div id="listaFeitas"></div>
-  <h3 style="margin:14px 2px 4px">Visitas de gerador pendentes (Alpitel) <span id="nGer" class="pill"></span></h3>
-  <div id="listaGer"></div>
   <div class="linha"><button id="atualizar" class="peq">Atualizar lista</button><span id="msgObras" class="sub"></span></div>
 </div>
 
@@ -472,24 +479,57 @@ function desenharObras() {
   if (!campo.length) lp.appendChild(el('div', 'sub', 'Nenhuma obra para ir a campo no seu nome. Pegue uma obra disponível abaixo ou use a busca.'));
   if (!esc.length) le.appendChild(el('div', 'sub', 'Nada pendente no escritório.'));
   if (!disp.length) ld.appendChild(el('div', 'sub', 'Nenhuma obra sem viabilizador na CARTEIRA.'));
-  var lg = $('listaGer'); lg.innerHTML = '';
-  var ger = INI.obrasGerador || [];
-  $('nGer').textContent = ger.filter(function (o) { return !o.feita; }).length;
-  ger.forEach(function (o) {
-    var d = el('div', 'card obraItem'); var t = el('div'); t.appendChild(el('b', '', o.obra)); d.appendChild(t);
-    d.appendChild(el('div', 'sub', o.pontos.map(function (p) { return (p.tipo || '?') + ' ' + p.numero; }).join(' · ') + (o.circuito ? ' · ' + o.circuito : '')));
-    if (o.pontos[0] && o.pontos[0].endereco) d.appendChild(el('div', 'sub', o.pontos[0].endereco));
-    d.appendChild(el('span', 'pill' + (o.feita ? ' verde' : ' amarela'), o.feita ? 'visita de gerador já registrada' : o.status.toLowerCase()));
-    if (guardadoJ('rascg_' + o.norm)) { d.appendChild(document.createTextNode(' ')); d.appendChild(el('span', 'pill amarela', 'em andamento')); }
-    if (CROQ[o.norm]) { d.appendChild(document.createTextNode(' ')); d.appendChild(el('span', 'pill verde', 'croqui ✓')); }
-    d.onclick = function () { abrirPorNumero(o.obra, 'GER'); };
-    lg.appendChild(d);
-  });
-  if (!ger.length) lg.appendChild(el('div', 'sub', INI.avisoGerador || 'Nenhuma visita de gerador pendente para a Alpitel.'));
+  desenharGerador_home();
   var av = $('avisoTecnico');
   av.textContent = '"' + INI.nome + '" não está na lista de técnicos de viabilidade da CARTEIRA. A lista "Minhas obras" fica vazia e o técnico não é gravado. Peça para a Secretaria acertar o nome.';
   mostrar('avisoTecnico', INI.tecnicoNaLista === false);
   mostrar('linhaProg', !!INI.programador);
+}
+// (30/11) Gerador na tela inicial: obras para agendar (planilha da Essencial, só leitura) e visitas agendadas
+function hojeIso(k) { var d = new Date(); d.setDate(d.getDate() + (k || 0)); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function brIso(iso) { return iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : ''; }
+function itemGerador(o) {
+  var d = el('div', 'card obraItem'); var t = el('div'); t.appendChild(el('b', '', o.obra)); d.appendChild(t);
+  d.appendChild(el('div', 'sub', o.pontos.map(function (p) { return (p.tipo || '?') + ' ' + p.numero; }).join(' · ') + (o.circuito ? ' · ' + o.circuito : '')));
+  if (o.pontos[0] && o.pontos[0].endereco) d.appendChild(el('div', 'sub', o.pontos[0].endereco));
+  var pills = [], h = hojeIso();
+  if (o.etapa === 'AGENDAR') {
+    if (o.prazo) pills.push(o.prazo < h ? ['vermelha', 'prazo vencido: ' + brIso(o.prazo)] : (o.prazo <= hojeIso(2) ? ['vermelha', 'agendar até ' + brIso(o.prazo)] : ['amarela', 'agendar até ' + brIso(o.prazo)]));
+    else pills.push(['amarela', 'sem data de programação']);
+  } else {
+    var dia = o.dataViab.slice(0, 10), hora = o.dataViab.slice(11, 16);
+    pills.push([dia === h ? 'vermelha' : 'amarela', 'visita ' + (dia === h ? 'HOJE' : dia === hojeIso(1) ? 'AMANHÃ' : brIso(dia)) + (hora && hora !== '00:00' ? ' ' + hora : '')]);
+  }
+  if (o.dataProgramacao) pills.push(['', 'programação ' + o.dataProgramacao.slice(0, 5)]);
+  if (guardadoJ('rascg_' + o.norm)) pills.push(['amarela', 'em andamento']);
+  if (CROQ[o.norm]) pills.push(['verde', 'croqui ✓']);
+  pills.forEach(function (p, i) { if (i) d.appendChild(document.createTextNode(' ')); d.appendChild(el('span', 'pill' + (p[0] ? ' ' + p[0] : ''), p[1])); });
+  d.onclick = function () { abrirPorNumero(o.obra, 'GER'); };
+  return d;
+}
+function desenharGerador_home() {
+  var ger = INI.obrasGerador || [], h = hojeIso();
+  var ag = ger.filter(function (o) { return o.etapa === 'AGENDAR'; }).sort(function (a, b) { return (a.prazo || '9') < (b.prazo || '9') ? -1 : 1; });
+  var vis = ger.filter(function (o) { return o.etapa !== 'AGENDAR'; }).sort(function (a, b) { return a.dataViab < b.dataViab ? -1 : 1; });
+  var la = $('listaGerAg'), lv = $('listaGerVis'); la.innerHTML = ''; lv.innerHTML = '';
+  $('nGerAg').textContent = ag.length; $('nGerVis').textContent = vis.length;
+  if (INI.planilhaGerador) $('linkGer').href = INI.planilhaGerador;
+  ag.forEach(function (o) { la.appendChild(itemGerador(o)); });
+  vis.forEach(function (o) { lv.appendChild(itemGerador(o)); });
+  if (!ag.length) la.appendChild(el('div', 'sub', INI.avisoGerador || 'Nenhuma obra aguardando agendamento.'));
+  if (!vis.length) lv.appendChild(el('div', 'sub', 'Nenhuma visita de gerador agendada daqui para frente.'));
+  // alerta no topo
+  var venc = ag.filter(function (o) { return o.prazo && o.prazo <= hojeIso(2); }).length;
+  var hoje = vis.filter(function (o) { return o.dataViab.slice(0, 10) === h; }).length, amanha = vis.filter(function (o) { return o.dataViab.slice(0, 10) === hojeIso(1); }).length;
+  var partes = [];
+  if (ag.length) partes.push('<b>' + ag.length + '</b> para agendar' + (venc ? ' (' + venc + ' com prazo vencendo)' : ''));
+  if (hoje) partes.push('<b>' + hoje + '</b> visita(s) hoje');
+  if (amanha) partes.push('<b>' + amanha + '</b> amanhã');
+  var a = $('alertaGer');
+  a.innerHTML = '⚡ <b>Gerador:</b> ' + partes.join(' · ');
+  a.classList.toggle('urgente', !!(venc || hoje));
+  mostrar('alertaGer', partes.length > 0);
+  a.onclick = function () { rolarPara('secGer'); };
 }
 // Painel do viabilizador: a viabilizar × feitas (concluídas no celular e ainda sem sinal já contam como feitas)
 function desenharPainel() {
@@ -501,9 +541,8 @@ function desenharPainel() {
   var esc = INI.obras.pendentes.length - pend, mes = c.mes;
   $('pEsc').textContent = esc; $('pDisp').textContent = (INI.obras.disponiveis || []).filter(function (o) { return !(PEGUEI || {})[normObra(o.obra)]; }).length;
   var ups = function (v) { return (Math.round((v || 0) * 100) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
-  $('pPend').textContent = pend; $('pMes').textContent = mes; $('pTot').textContent = c.total + noCel;
-  $('pUpsMes').textContent = ups(c.upsMes); $('pUpsTot').textContent = ups(c.upsTotal); $('pSemUps').textContent = (c.semUpsMes || 0) + noCel;
-  $('tSemUps').classList.toggle('foco', !!((c.semUpsMes || 0) + noCel));
+  $('pPend').textContent = pend; $('pMes').textContent = mes;
+  $('pUpsMes').textContent = ups(c.upsMes);
   var pct = pend + esc + mes ? Math.round(mes * 100 / (pend + esc + mes)) : 100;
   $('barraMeta').firstChild.style.width = pct + '%';
   $('textoMeta').textContent = (pend + esc ? 'Neste mês: ' + mes + ' concluída(s). Faltam ' + pend + ' para ir a campo e ' + esc + ' para concluir no escritório.' : 'Demanda zerada! Nenhuma obra pendente no seu nome.') +
@@ -537,7 +576,7 @@ function itemDisponivel(o) {
   d.appendChild(b);
   return d;
 }
-$('tMes').onclick = $('tTot').onclick = $('tUpsMes').onclick = $('tUpsTot').onclick = $('tSemUps').onclick = function () { rolarPara('listaFeitas'); };
+$('tMes').onclick = $('tUpsMes').onclick = function () { rolarPara('listaFeitas'); };
 $('atualizar').onclick = carregarInicio;
 $('abrirBusca').onclick = function () {
   var n = $('busca').value.trim().toUpperCase();
