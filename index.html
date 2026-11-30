@@ -508,7 +508,10 @@ function itemGerador(o) {
   return d;
 }
 function desenharGerador_home() {
-  var ger = INI.obrasGerador || [], h = hojeIso();
+  var h = hojeIso(), ger = (INI.obrasGerador || []).map(function (o) {   // lista guardada antes de 30/11 não tem etapa/dataViab
+    if (!o.etapa) o.etapa = /AGUARDANDO/i.test(o.status || '') ? 'AGENDAR' : 'AGENDADA';
+    o.dataViab = o.dataViab || ''; o.pontos = o.pontos || []; return o;
+  }).filter(function (o) { return o.etapa === 'AGENDAR' || (!o.feita && o.dataViab.slice(0, 10) >= h); });
   var ag = ger.filter(function (o) { return o.etapa === 'AGENDAR'; }).sort(function (a, b) { return (a.prazo || '9') < (b.prazo || '9') ? -1 : 1; });
   var vis = ger.filter(function (o) { return o.etapa !== 'AGENDAR'; }).sort(function (a, b) { return a.dataViab < b.dataViab ? -1 : 1; });
   var la = $('listaGerAg'), lv = $('listaGerVis'); la.innerHTML = ''; lv.innerHTML = '';
