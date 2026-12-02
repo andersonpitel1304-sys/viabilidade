@@ -51,6 +51,10 @@
   #disparo:disabled { background: #555 !important; }
   #zoomBar { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 6px 12px 0; }
   #zoomBar button { width: 52px; font-size: 22px; padding: 4px 0; }
+  #brilhoBar { display: flex; align-items: center; gap: 10px; padding: 6px 16px 0; color: #fff; font-size: 14px; }
+  #brilhoBar input { flex: 1; accent-color: #FFC20E; height: 28px; }
+  #brilhoBar span { min-width: 44px; text-align: right; }
+  #brilhoInfo { color: #c9d3df; font-size: 12px; padding: 2px 16px 0; }
   #zoomTxt { min-width: 56px; text-align: center; font-weight: bold; }
   #video { touch-action: none; }
   #barra { display: flex; justify-content: space-around; align-items: center; padding: 10px; }
@@ -278,6 +282,8 @@
   <div class="linha" style="display:block"><select id="wl"></select><input id="pontoTxt" class="oculto" maxlength="80" placeholder="O que é este ponto? Ex.: CF 030CF005629 – zona protegida"></div>
   <video id="video" autoplay playsinline muted></video>
   <div id="gps" class="alerta">GPS: procurando sinal…</div>
+  <div id="brilhoBar" class="oculto">☀<input type="range" id="brilho" min="0" max="1" step="0.1" value="0" aria-label="Brilho"><span id="brilhoTxt">0</span><button id="brilhoZero" style="padding:4px 10px">0</button></div>
+  <div id="brilhoInfo"></div>
   <div id="zoomBar" class="oculto"><button id="zoomMenosCam" aria-label="Afastar">−</button><span id="zoomTxt">1,0×</span><button id="zoomMaisCam" aria-label="Aproximar">+</button></div>
   <div id="barra">
     <button id="flash" style="visibility:hidden">Flash</button>
@@ -1445,6 +1451,7 @@ function usarStream(s) {
   flashLigado = false; $('flash').textContent = 'Flash';
   $('flash').style.visibility = cap.torch ? 'visible' : 'hidden';
   prepararZoom(trilha, cap);
+  prepararBrilho(trilha, cap);
   var i = LENTES.map(function (d) { return d.deviceId; }).indexOf((trilha.getSettings && trilha.getSettings().deviceId) || LENTE_ID);
   $('lente').textContent = 'Lente ' + (i >= 0 ? i + 1 : 1) + '/' + LENTES.length;
   mostrar('lente', LENTES.length > 1);
@@ -1479,6 +1486,33 @@ function abrirCamera() {
 }
 // ---------- Zoom da câmera (Chrome Android) ----------
 // Abre sempre no zoom mínimo (alguns celulares abriam já aproximados) e permite + / − ou pinça no vídeo.
+// (02/12) Brilho: pede à CÂMERA mais/menos exposição antes da foto (não retoca a imagem). Só aparece se o celular aceitar.
+var BRILHO_CAM = null;   // {trilha, prop, min, max, passo}
+function prepararBrilho(trilha, cap) {
+  BRILHO_CAM = null; mostrar('brilhoBar', false);
+  var prop = cap && cap.exposureCompensation && cap.exposureCompensation.max > cap.exposureCompensation.min ? 'exposureCompensation'
+    : (cap && cap.brightness && cap.brightness.max > cap.brightness.min ? 'brightness' : '');
+  var modelo = (navigator.userAgent.match(/Android[^;)]*;\s*([^;)]+)/) || [])[1] || '';
+  if (!prop) { $('brilhoInfo').textContent = 'Ajuste de brilho: não disponível neste celular' + (modelo ? ' (' + modelo + ')' : '') + '.'; return; }
+  var r = cap[prop], st = trilha.getSettings ? trilha.getSettings() : {};
+  BRILHO_CAM = { trilha: trilha, prop: prop, min: r.min, max: r.max, passo: r.step || (r.max - r.min) / 20 };
+  var b = $('brilho'); b.min = r.min; b.max = r.max; b.step = BRILHO_CAM.passo;
+  var ini = prop === 'exposureCompensation' ? Math.max(r.min, Math.min(r.max, 0)) : (st[prop] !== undefined ? st[prop] : (r.min + r.max) / 2);
+  BRILHO_CAM.zero = ini; b.value = ini; mostrarBrilho(ini);
+  $('brilhoInfo').textContent = 'Ajuste de brilho: ' + (prop === 'exposureCompensation' ? 'exposição' : 'brilho') + ' de ' + r.min + ' a ' + r.max + (modelo ? ' · ' + modelo : '');
+  mostrar('brilhoBar', true);
+}
+function mostrarBrilho(v) { var d = v - (BRILHO_CAM ? BRILHO_CAM.zero : 0); $('brilhoTxt').textContent = (d > 0 ? '+' : '') + (Math.round(d * 10) / 10).toString().replace('.', ','); }
+function aplicarBrilho(v) {
+  if (!BRILHO_CAM) return;
+  var o = {}; o[BRILHO_CAM.prop] = Number(v);
+  if (BRILHO_CAM.prop === 'exposureCompensation') o.exposureMode = 'continuous';
+  mostrarBrilho(Number(v));
+  BRILHO_CAM.trilha.applyConstraints({ advanced: [o] }).catch(function (e) { $('brilhoInfo').textContent = 'Ajuste de brilho recusado pela câmera: ' + (e && e.name || e); });
+}
+$('brilho').oninput = function () { aplicarBrilho(this.value); };
+$('brilhoZero').onclick = function () { if (BRILHO_CAM) { $('brilho').value = BRILHO_CAM.zero; aplicarBrilho(BRILHO_CAM.zero); } };
+
 var ZOOM_CAM = null;   // {trilha, min, max, passo, valor}
 function prepararZoom(trilha, cap) {
   ZOOM_CAM = null; mostrar('zoomBar', false);
