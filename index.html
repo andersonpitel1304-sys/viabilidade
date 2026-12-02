@@ -1542,6 +1542,7 @@ function fecharCamera() {
   if (vigia !== null) navigator.geolocation.clearWatch(vigia);
   stream = null; vigia = null; pos = null; flashLigado = false; ZOOM_CAM = null;
   $('disparo').disabled = true;
+  clearTimeout(T_ENVIO); setTimeout(enviarTudo, 300);   // saiu da câmera: carimba e envia o que ficou
 }
 function iniciarGps() {
   if (!navigator.geolocation) { gpsMsg('Este navegador não tem GPS.', 'erro'); return; }
@@ -1565,6 +1566,7 @@ function fotografar() {
   var p = pos, agora = new Date(), wl = $('wl').value, ponto = wl === 'PONTO' ? $('pontoTxt').value.trim() : '';
   if (wl === 'PONTO' && !ponto) { $('status').textContent = 'Digite o que é este ponto antes de fotografar.'; $('status').className = 'erro'; $('pontoTxt').focus(); return; }
   var idFoto = OBRA.norm + '-' + agora.getTime() + '-' + Math.random().toString(36).slice(2, 7), cruaFoto = null;
+  ULT_CLIQUE = Date.now();
   $('disparo').disabled = true;
   $('flashTela').style.opacity = 0.7; setTimeout(function () { $('flashTela').style.opacity = 0; }, 120);
   obterFotoCrua().then(function (blob) {
@@ -1576,7 +1578,7 @@ function fotografar() {
       lat: p.coords.latitude, lng: p.coords.longitude, prec: Math.round(p.coords.accuracy), horaCel: dataHora(agora), criado: agora.getTime()
     });
   }).then(function () {
-    $('disparo').disabled = false; desenharFila(); enviarTudo();
+    $('disparo').disabled = false; desenharFila(); agendarEnvio();
     return guardarNoAlbum({ idFoto: idFoto, obra: OBRA.norm, wl: wl, ponto: ponto, hora: dataHora(agora), criado: agora.getTime() }, cruaFoto);
   })
   .catch(function (e) { $('status').textContent = 'Erro ao fotografar: ' + e; $('status').className = 'erro'; $('disparo').disabled = false; });
@@ -1585,7 +1587,8 @@ function fotografar() {
 // ---------- Álbum: conferir as fotos tiradas (cópia reduzida só no celular; nada é apagado do Drive) ----------
 var ALBUM = [], VISOR_I = 0, URLS = {};
 function previa(blob) {
-  return createImageBitmap(blob).then(function (img) {
+  // (02/12) Miniatura já decodificada reduzida (bem mais leve que abrir a foto de 12 MP inteira). A foto original não muda.
+  return createImageBitmap(blob, { resizeWidth: 1200, resizeQuality: 'medium' }).catch(function () { return createImageBitmap(blob); }).then(function (img) {
     var esc = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
     c.width = Math.round(img.width * esc); c.height = Math.round(img.height * esc);
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
@@ -1717,8 +1720,16 @@ function processarVisita(v) {
   });
 }
 // Fotos primeiro, depois visitas. Sem sinal: para e tenta depois.
+// (02/12) Enquanto o viabilizador está fotografando, carimbo e envio esperam: só começam 5 s depois do último clique ou ao sair da câmera.
+var ULT_CLIQUE = 0, T_ENVIO = null;
+function cameraOcupada() { return !!stream && Date.now() - ULT_CLIQUE < 5000; }
+function agendarEnvio() {
+  clearTimeout(T_ENVIO);
+  T_ENVIO = setTimeout(function () { if (cameraOcupada()) agendarEnvio(); else enviarTudo(); }, 5000);
+}
 function enviarTudo() {
   if (enviando || !db || !guardado('token')) return;
+  if (cameraOcupada()) { agendarEnvio(); return; }
   enviando = true;
   function rodar(loja, fn) {
     return todos(loja).then(function (itens) {
@@ -1726,6 +1737,7 @@ function enviarTudo() {
       return itens.reduce(function (cadeia, it) {
         return cadeia.then(function (parar) {
           if (parar) return true;
+          if (cameraOcupada()) { agendarEnvio(); return true; }   // voltou a fotografar: pausa e retoma depois
           return fn(it).then(function () { desenharFila(); return false; }, function (e) {
             if (e && e.servidor === 'Senha inválida') { deslogar(); return true; }
             if (e && e.servidor) { it.erro = 'erro: ' + e.servidor; return por(loja, it).then(function () { return false; }); }
