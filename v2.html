@@ -1323,7 +1323,7 @@ function checaPrazo(aprStr, execStr){
       rows+=row("I11","Nº Contrato",v(CAB.contrato,1))+row("V11","Gestor Contrato",v(CAB.gestor,1))+row("AH11","CUI",v(CAB.cui,1));
       rows+=row("L13","Número PROJETO",v(up(r.p),1))+row("X13","Tipo",v($("dTipoProj").value,1))+row("AI13","Endereço",v(endPre(r),1));
       rows+=row("C16","Descrição da Atividade",v(up(r.serv),1));
-      rows+=row("J21","Equipamento",v(eqPrinc,m!=="LIVRE"))+row("S21","CI",v($("dCI").value,m!=="LIVRE"))+row("AB21","CHI",v(c==null?"":fmtN(c),m!=="LIVRE"))+row("AP21","Tipo de Inst.",v($("dInst").value,1));
+      rows+=row("J21","Equipamento",v(eqPrinc,m!=="LIVRE"))+(m==="LV"?row("S21 / AB21","CI / CHI",'<span class="vazio">não sai na Pré-APR de bloqueio (BRA)</span>'):row("S21","CI",v($("dCI").value,m!=="LIVRE"))+row("AB21","CHI",v(c==null?"":fmtN(c),m!=="LIVRE")))+row("AP21","Tipo de Inst.",v($("dInst").value,1));
       rows+=row("J23","Ass. Viabilizador",assinViab()?"assinatura de "+esc(ger[0]):(ger[0]?'<span class="falta">sem assinatura cadastrada para '+esc(ger[0])+'</span>':'<span class="falta">escolha o viabilizador</span>'));
       rows+=row("W23","Ass. Aprovador","assinatura de "+ASSIN_APROV.nome);
       rows+=row("AO23","Ass. Pré-Aprovador","NÃO SE APLICA");
@@ -1411,7 +1411,7 @@ function checaPrazo(aprStr, execStr){
     put("L13",up(r.p)); put("X13",$("dTipoProj").value); put("AI13",endPre(r)); put("AR9",dataBR($("dApr").value)); put("AR11",$("dHora").value);
     put("C16",up(r.serv));
     put("J21",m==="LM"?(zonas[0]?up(zonas[0].eq):""):m==="LV"?(bloqs[0]?up(bloqs[0].eq):""):"LIVRE");
-    put("S21",$("dCI").value); put("AB21",c==null?"":fmtN(c));
+    if(m!=="LV"){ put("S21",$("dCI").value); put("AB21",c==null?"":fmtN(c)); } // BRA (bloqueio) não leva CI/CHI; a da zona protegida (LM) leva
     C["AP21"]=$("dInst").value||" "; // apaga o "Ex: BT/MT/AT" do modelo
     put("AO23","NÃO SE APLICA");
     put({LM:"N40",LV:"Y40",LIVRE:"AP40"}[m],"X");
