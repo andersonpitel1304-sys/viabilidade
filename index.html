@@ -28,6 +28,9 @@
   .card h3 { margin: 0 0 6px; font-size: 15px; color: #001A38; }
   .obraItem { cursor: pointer; }
   .obraItem b { color: #001A38; }
+  .obraItem.atend { border-left: 6px solid #0B72C4; background: #eaf4fd; } .obraItem.dmp { border-left: 6px solid #8794a3; }
+  .pill.atend { background: #0B72C4; color: #fff; font-weight: bold; } .pill.dmp { background: #5b6877; color: #fff; }
+  .grupoTit { margin: 12px 2px 2px; font-weight: bold; font-size: 14px; } .grupoTit.atend { color: #0B72C4; } .grupoTit.dmp { color: #4a5665; }
   .sub { color: #667; font-size: 13px; }
   .ok { color: #16884A; } .alerta { color: #b07800; } .erro { color: #c62828; }
   .pill { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 10px; background: #e8edf3; color: #334; }
@@ -446,9 +449,41 @@ function irObras() { telas('telaObras'); desenharObras(); }
 // (29/11) Etapa da obra pendente: concluída no celular (ainda sem sinal) ou visita registrada = escritório
 function etapaObra(o) { return guardadoJ('concl_' + normObra(o.obra)) || o.etapa !== 'CAMPO' ? 'ESCRITORIO' : 'CAMPO'; }
 function preAprAte(iso) { var v = new Date(iso + 'T12:00:00'); v.setDate(v.getDate() + ((INI && INI.config && INI.config.validadePreApr) || 45)); return br(dataISO(v)); }
+// (22/12) Atendimento (DAC, cliente) em outra cor, com o Prazo Regulado da carteira geral, e na frente das DMP
+function ehAtend(o) { return /^DAC/.test(normObra(o.obra)); }
+function diasAte(iso) { return Math.round((new Date(iso + 'T12:00:00') - new Date(dataISO(new Date()) + 'T12:00:00')) / 864e5); }
+function chaveOrdem(o) {   // DAC com data (mais antiga antes) > DAC fora do prazo sem data > DAC sem prazo > demais por data de programação
+  if (ehAtend(o)) return '0' + (o.prazo ? '0' + o.prazo : (/^FORA/.test(o.prazoStatus || '') ? '1' : '2'));
+  return '1' + (o.dataProg || '9999');
+}
+function ordenar(l) { return l.map(function (o, i) { return [chaveOrdem(o), i, o]; }).sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]; }).map(function (x) { return x[2]; }); }
+function tituloObra(o) {
+  var t = el('div'); t.appendChild(el('b', '', o.obra)); t.appendChild(document.createTextNode(' '));
+  t.appendChild(el('span', 'pill ' + (ehAtend(o) ? 'atend' : 'dmp'), ehAtend(o) ? 'ATENDIMENTO' : normObra(o.obra).slice(0, 3)));
+  return t;
+}
+function pillPrazo(o) {
+  if (!ehAtend(o)) return null;
+  if (o.prazo) {
+    var n = diasAte(o.prazo), q = Math.abs(n) + ' dia' + (Math.abs(n) === 1 ? '' : 's');
+    if (n < 0) return el('span', 'pill vermelha', 'PRAZO VENCIDO em ' + br(o.prazo) + ' (há ' + q + ')');
+    return el('span', 'pill ' + (n <= 15 ? 'amarela' : 'verde'), (n === 0 ? 'PRAZO VENCE HOJE ' : 'prazo vence ') + br(o.prazo) + (n ? ' (em ' + q + ')' : ''));
+  }
+  if (/^FORA/.test(o.prazoStatus || '')) return el('span', 'pill vermelha', 'FORA DO PRAZO (sem data na carteira geral)');
+  return el('span', 'pill', 'sem prazo na carteira geral');
+}
+function listarGrupos(alvo, lista, fazer) {
+  var ant = null, nA = lista.filter(ehAtend).length;
+  ordenar(lista).forEach(function (o) {
+    var g = ehAtend(o) ? 'atend' : 'dmp';
+    if (g !== ant) { alvo.appendChild(el('div', 'grupoTit ' + g, g === 'atend' ? 'Atendimentos (' + nA + ')' : 'DMP (' + (lista.length - nA) + ')')); ant = g; }
+    alvo.appendChild(fazer(o));
+  });
+}
 function itemObra(o, feita) {
-  var d = el('div', 'card obraItem');
-  var t = el('div'); t.appendChild(el('b', '', o.obra)); d.appendChild(t);
+  var d = el('div', 'card obraItem ' + (ehAtend(o) ? 'atend' : 'dmp'));
+  d.appendChild(tituloObra(o));
+  var pz = feita ? null : pillPrazo(o); if (pz) { var lz = el('div'); lz.appendChild(pz); d.appendChild(lz); }
   d.appendChild(el('div', 'sub', [o.familia, o.circuito].filter(Boolean).join(' · ') || 'sem família/circuito'));
   if (o.endereco) d.appendChild(el('div', 'sub', o.endereco));
   var r = guardadoJ('rasc_' + normObra(o.obra)), loc = guardadoJ('concl_' + normObra(o.obra));
@@ -478,9 +513,9 @@ function desenharObras() {
   var disp = (INI.obras.disponiveis || []).filter(function (o) { return !(PEGUEI || {})[normObra(o.obra)]; });
   $('nPend').textContent = campo.length; $('nEsc').textContent = esc.length; $('nDisp').textContent = disp.length; $('nFeitas').textContent = INI.obras.feitas.length;
   desenharPainel();
-  campo.forEach(function (o) { lp.appendChild(itemObra(o, false)); });
-  esc.forEach(function (o) { le.appendChild(itemObra(o, false)); });
-  disp.forEach(function (o) { ld.appendChild(itemDisponivel(o)); });
+  listarGrupos(lp, campo, function (o) { return itemObra(o, false); });
+  listarGrupos(le, esc, function (o) { return itemObra(o, false); });
+  listarGrupos(ld, disp, itemDisponivel);
   INI.obras.feitas.slice().reverse().forEach(function (o) { lf.appendChild(itemObra(o, true)); });
   if (!campo.length) lp.appendChild(el('div', 'sub', 'Nenhuma obra para ir a campo no seu nome. Pegue uma obra disponível abaixo ou use a busca.'));
   if (!esc.length) le.appendChild(el('div', 'sub', 'Nada pendente no escritório.'));
@@ -566,8 +601,9 @@ $('tDisp').onclick = function () { rolarPara('listaDisp'); };
 var PEGUEI = {};   // obras pegas nesta sessão (some da fila até a lista recarregar)
 // (29/11) Obra disponível: botão "Pegar" grava só o nome na CARTEIRA (precisa de sinal)
 function itemDisponivel(o) {
-  var d = el('div', 'card obraItem');
-  var t = el('div'); t.appendChild(el('b', '', o.obra)); d.appendChild(t);
+  var d = el('div', 'card obraItem ' + (ehAtend(o) ? 'atend' : 'dmp'));
+  d.appendChild(tituloObra(o));
+  var pz = pillPrazo(o); if (pz) { var lz = el('div'); lz.appendChild(pz); d.appendChild(lz); }
   d.appendChild(el('div', 'sub', [o.familia, o.circuito].filter(Boolean).join(' · ') || 'sem família/circuito'));
   if (o.endereco) d.appendChild(el('div', 'sub', o.endereco));
   if (o.obs) d.appendChild(el('div', 'sub', 'Obs.: ' + o.obs));
