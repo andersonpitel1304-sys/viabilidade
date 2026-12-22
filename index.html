@@ -30,6 +30,8 @@
   .obraItem b { color: #001A38; }
   .obraItem.atend { border-left: 6px solid #0B72C4; background: #eaf4fd; } .obraItem.dmp { border-left: 6px solid #8794a3; }
   .pill.atend { background: #0B72C4; color: #fff; font-weight: bold; } .pill.dmp { background: #5b6877; color: #fff; }
+  #faixaLista { margin: 8px 0; padding: 8px 12px; border-radius: 8px; font-size: 14px; font-weight: bold; background: #fff4d1; color: #8a6100; }
+  .listaVelha #painel b { opacity: .3; }
   .grupoTit { margin: 12px 2px 2px; font-weight: bold; font-size: 14px; } .grupoTit.atend { color: #0B72C4; } .grupoTit.dmp { color: #4a5665; }
   .sub { color: #667; font-size: 13px; }
   .ok { color: #16884A; } .alerta { color: #b07800; } .erro { color: #c62828; }
@@ -143,6 +145,7 @@
   <div class="linha"><input id="busca" placeholder="Nº da obra (ex.: DMP/A.SUL.26.01257)" autocapitalize="characters"><button class="prim" id="abrirBusca">Abrir</button></div>
   <div id="msgBusca" class="sub"></div>
   <div id="avisoTecnico" class="card alerta oculto"></div>
+  <div id="faixaLista" class="oculto"></div>
   <div id="cardPainel" class="oculto">
     <div id="painel">
       <div class="tile foco" id="tPend"><b id="pPend">0</b><span>ir a campo</span></div>
@@ -427,7 +430,11 @@ function telaInicial() {
 }
 
 // ---------- Minhas obras ----------
+// (22/12) Aviso no topo enquanto a tela mostra a lista guardada (o servidor leva de 8 a 15 s para responder)
+function faixaLista(txt) { $('faixaLista').textContent = txt || ''; mostrar('faixaLista', !!txt); $('telaObras').classList.toggle('listaVelha', !!txt); }
+function deQuando() { if (!INI || !INI.recebido) return ''; var d = new Date(INI.recebido); return ' Os números abaixo são de ' + dois(d.getDate()) + '/' + dois(d.getMonth() + 1) + ' às ' + d.toTimeString().slice(0, 5) + '.'; }
 function carregarInicio() {
+  faixaLista('Atualizando a lista… aguarde.' + deQuando());
   $('msgObras').textContent = 'Atualizando…';
   return chamar({ acao: 'inicio' }).then(function (r) {
     if (!r.ok) { if (r.erro === 'Senha inválida') return deslogar(); throw new Error(r.erro); }
@@ -435,10 +442,12 @@ function carregarInicio() {
     INI = r; guardadoJ('inicio', r);
     if (String(r.perfil || '').toUpperCase() === 'COORDENADOR') { location.href = 'ferias.html'; return; }   // coordenador de programação: só a página de férias
     $('msgObras').textContent = 'Atualizado às ' + new Date().toTimeString().slice(0, 5);
+    faixaLista('');
     desenharObras();
     preBaixarCroquis();
   }).catch(function (e) {
     $('msgObras').textContent = INI ? 'Sem sinal: mostrando a lista guardada.' : 'Sem sinal e sem lista guardada.';
+    faixaLista('Não consegui atualizar a lista.' + deQuando() + ' Toque aqui para tentar de novo.');
   });
 }
 function deslogar() {
@@ -623,6 +632,7 @@ function itemDisponivel(o) {
 }
 $('tMes').onclick = $('tUpsMes').onclick = function () { rolarPara('listaFeitas'); };
 $('atualizar').onclick = carregarInicio;
+$('faixaLista').onclick = function () { if (/^Não/.test(this.textContent)) carregarInicio(); };
 $('abrirBusca').onclick = function () {
   var n = $('busca').value.trim().toUpperCase();
   if (!normObra(n)) return;
