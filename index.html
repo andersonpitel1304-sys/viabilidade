@@ -170,8 +170,12 @@
   <h3 style="margin:14px 2px 4px">Concluir no escritório <span id="nEsc" class="pill"></span></h3>
   <div class="sub" style="margin:0 2px 4px">Campo já feito. Falta: fotos no servidor, builds, e-mail de ajuste de material ou de acordo e LMS corrigida. A data de viabilidade é lançada pela Secretaria.</div>
   <div id="listaEsc"></div>
+  <details id="secFora" class="oculto" style="margin:14px 2px 4px"><summary style="font-weight:bold;padding:8px 0">Fora da carteira, devolvidas ou paralisadas <span id="nFora" class="pill"></span></summary>
+    <div class="sub">Estão no seu nome sem data, mas não estão ativas na Carteira Sul 2026. Confira com a Secretaria antes de trabalhar nelas.</div>
+    <div id="listaFora"></div>
+  </details>
   <h3 style="margin:14px 2px 4px">Obras disponíveis (sem viabilizador) <span id="nDisp" class="pill"></span></h3>
-  <div class="sub" style="margin:0 2px 4px">Ao pegar, a obra fica no seu nome na CARTEIRA e sai da lista dos outros.</div>
+  <div class="sub" style="margin:0 2px 4px">Obras a viabilizar da Carteira Sul 2026. Ao pegar, a obra fica no seu nome e sai da lista dos outros.</div>
   <div id="listaDisp"></div>
   <h3 style="margin:14px 2px 4px">Feitas nos últimos 45 dias <span id="nFeitas" class="pill"></span></h3>
   <div id="listaFeitas"></div>
@@ -457,6 +461,10 @@ function deslogar() {
 function irObras() { telas('telaObras'); desenharObras(); }
 // (29/11) Etapa da obra pendente: concluída no celular (ainda sem sinal) ou visita registrada = escritório
 function etapaObra(o) { return guardadoJ('concl_' + normObra(o.obra)) || o.etapa !== 'CAMPO' ? 'ESCRITORIO' : 'CAMPO'; }
+// (28/12) A base das obras é a planilha Carteira Sul 2026. o.geral: '' = ativa; FORA, DEVOLVIDA, PARALISADA ou CONCLUÍDA.
+// Obra fora da carteira mas com visita feita pelo app fica no escritório (projeto que chegou antes de a carteira ser atualizada).
+function foraDaBase(o) { return !!o.geral && !(o.geral === 'FORA' && (o.dataCampo || guardadoJ('concl_' + normObra(o.obra)))); }
+function textoGeral(g) { return g === 'FORA' ? 'não está na Carteira Sul 2026' : g + ' na Carteira Sul 2026'; }
 function preAprAte(iso) { var v = new Date(iso + 'T12:00:00'); v.setDate(v.getDate() + ((INI && INI.config && INI.config.validadePreApr) || 45)); return br(dataISO(v)); }
 // (22/12) Atendimento (DAC, cliente) em outra cor, com o Prazo Regulado da carteira geral, e na frente das DMP
 function ehAtend(o) { return /^DAC/.test(normObra(o.obra)); }
@@ -495,6 +503,7 @@ function itemObra(o, feita) {
   var pz = feita ? null : pillPrazo(o); if (pz) { var lz = el('div'); lz.appendChild(pz); d.appendChild(lz); }
   d.appendChild(el('div', 'sub', [o.familia, o.circuito].filter(Boolean).join(' · ') || 'sem família/circuito'));
   if (o.endereco) d.appendChild(el('div', 'sub', o.endereco));
+  if (!feita && o.geral) { var lg = el('div'); lg.appendChild(el('span', 'pill vermelha', textoGeral(o.geral))); d.appendChild(lg); }
   var r = guardadoJ('rasc_' + normObra(o.obra)), loc = guardadoJ('concl_' + normObra(o.obra));
   if (loc) d.appendChild(el('span', 'pill verde', 'campo concluído no celular ' + br(loc) + ' · Pré-APR até ' + preAprAte(loc)));
   else if (!feita && o.dataCampo) d.appendChild(el('span', 'pill verde', 'campo feito ' + br(o.dataCampo) + ' · Pré-APR até ' + preAprAte(o.dataCampo)));
@@ -515,20 +524,24 @@ function itemObra(o, feita) {
 }
 function desenharObras() {
   if (!INI) INI = guardadoJ('inicio');
-  var lp = $('listaPend'), lf = $('listaFeitas'), le = $('listaEsc'), ld = $('listaDisp'); lp.innerHTML = ''; lf.innerHTML = ''; le.innerHTML = ''; ld.innerHTML = '';
+  var lp = $('listaPend'), lf = $('listaFeitas'), le = $('listaEsc'), ld = $('listaDisp'), lx = $('listaFora'); lx.innerHTML = ''; lp.innerHTML = ''; lf.innerHTML = ''; le.innerHTML = ''; ld.innerHTML = '';
   if (!INI) { lp.appendChild(el('div', 'sub', 'Lista ainda não carregada.')); return; }
   var campo = INI.obras.pendentes.filter(function (o) { return etapaObra(o) === 'CAMPO'; });
-  var esc = INI.obras.pendentes.filter(function (o) { return etapaObra(o) === 'ESCRITORIO'; });
+  var esc = INI.obras.pendentes.filter(function (o) { return etapaObra(o) === 'ESCRITORIO' && !foraDaBase(o); });
+  var fora = INI.obras.pendentes.filter(function (o) { return etapaObra(o) === 'ESCRITORIO' && foraDaBase(o); });
   var disp = (INI.obras.disponiveis || []).filter(function (o) { return !(PEGUEI || {})[normObra(o.obra)]; });
   $('nPend').textContent = campo.length; $('nEsc').textContent = esc.length; $('nDisp').textContent = disp.length; $('nFeitas').textContent = INI.obras.feitas.length;
   desenharPainel();
   listarGrupos(lp, campo, function (o) { return itemObra(o, false); });
   listarGrupos(le, esc, function (o) { return itemObra(o, false); });
+  $('nFora').textContent = fora.length; mostrar('secFora', fora.length > 0);
+  listarGrupos(lx, fora, function (o) { return itemObra(o, false); });
+  if (INI.avisoGeral) ld.appendChild(el('div', 'alerta', INI.avisoGeral));
   listarGrupos(ld, disp, itemDisponivel);
   INI.obras.feitas.slice().reverse().forEach(function (o) { lf.appendChild(itemObra(o, true)); });
   if (!campo.length) lp.appendChild(el('div', 'sub', 'Nenhuma obra para ir a campo no seu nome. Pegue uma obra disponível abaixo ou use a busca.'));
   if (!esc.length) le.appendChild(el('div', 'sub', 'Nada pendente no escritório.'));
-  if (!disp.length) ld.appendChild(el('div', 'sub', 'Nenhuma obra sem viabilizador na CARTEIRA.'));
+  if (!disp.length) ld.appendChild(el('div', 'sub', 'Nenhuma obra a viabilizar na Carteira Sul 2026.'));
   desenharGerador_home();
   var av = $('avisoTecnico');
   av.textContent = '"' + INI.nome + '" não está na lista de técnicos de viabilidade da CARTEIRA. A lista "Minhas obras" fica vazia e o técnico não é gravado. Peça para a Secretaria acertar o nome.';
@@ -591,7 +604,7 @@ function desenharPainel() {
   // (29/11) campo concluído no celular NÃO conta como feita: vai para "concluir no escritório". Feita = data lançada pela Secretaria.
   var noCel = 0;
   var pend = INI.obras.pendentes.filter(function (o) { return etapaObra(o) === 'CAMPO'; }).length;
-  var esc = INI.obras.pendentes.length - pend, mes = c.mes;
+  var esc = INI.obras.pendentes.filter(function (o) { return etapaObra(o) === 'ESCRITORIO' && !foraDaBase(o); }).length, mes = c.mes;
   $('pEsc').textContent = esc; $('pDisp').textContent = (INI.obras.disponiveis || []).filter(function (o) { return !(PEGUEI || {})[normObra(o.obra)]; }).length;
   var ups = function (v) { return (Math.round((v || 0) * 100) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
   $('pPend').textContent = pend; $('pMes').textContent = mes;
@@ -638,7 +651,7 @@ $('abrirBusca').onclick = function () {
   if (!normObra(n)) return;
   var achada = INI && INI.obras.pendentes.concat(INI.obras.feitas).filter(function (o) { return normObra(o.obra) === normObra(n); })[0];
   if (achada) { abrirObra(achada.obra, achada); return; }
-  $('msgBusca').textContent = 'Procurando na CARTEIRA…';
+  $('msgBusca').textContent = 'Procurando a obra…';
   chamar({ acao: 'obra', obra: n }).then(function (r) {
     if (!r.ok) throw new Error(r.erro);
     if (r.obra) { $('msgBusca').textContent = ''; abrirObra(r.obra.obra, r.obra); return; }
@@ -656,7 +669,7 @@ function confirmarObraNova(numero, parecidas) {
   var box = $('msgBusca'); box.innerHTML = '';
   var card = el('div', 'confObra');
   if (parecidas.length) {
-    card.appendChild(el('div', 'alerta', '"' + numero + '" não está na CARTEIRA. Você quis dizer:'));
+    card.appendChild(el('div', 'alerta', '"' + numero + '" não está na Carteira Sul 2026 nem na CARTEIRA. Você quis dizer:'));
     parecidas.forEach(function (p) {
       var bt = el('button', 'prim', 'Usar ' + p.obra);
       bt.onclick = function () { box.innerHTML = ''; $('busca').value = p.obra; abrirPorNumero(p.obra); };
@@ -665,7 +678,7 @@ function confirmarObraNova(numero, parecidas) {
       if (info) card.appendChild(el('div', 'sub', info));
     });
   } else {
-    card.appendChild(el('div', 'alerta', '"' + numero + '" não está na CARTEIRA. Confira o número: se for obra nova, será criada uma linha na CARTEIRA.'));
+    card.appendChild(el('div', 'alerta', '"' + numero + '" não está na Carteira Sul 2026 nem na CARTEIRA. Confira o número: se for obra nova, será criada uma linha na CARTEIRA.'));
   }
   var nova = el('button', '', 'Não, é obra nova: ' + numero);
   nova.onclick = function () { box.textContent = 'Obra nova: será cadastrada na CARTEIRA ao concluir.'; abrirObra(numero, null); };
@@ -711,6 +724,8 @@ function desenharInfo() {
     if (d.dataCampo) box.appendChild(el('div', 'sub', 'Visita de campo: ' + br(d.dataCampo) + ' (Pré-APR até ' + preAprAte(d.dataCampo) + ')'));
     if (d.dataViab) box.appendChild(el('div', 'sub', 'Viabilidade concluída: ' + br(d.dataViab) + (d.dataCampo ? '' : ' (Pré-APR até ' + preAprAte(d.dataViab) + ')')));
     if (d.tecnico) box.appendChild(el('div', 'sub', 'Técnico na CARTEIRA: ' + d.tecnico));
+    if (d.geral) box.appendChild(el('div', 'alerta', 'Atenção: esta obra ' + (d.geral === 'FORA' ? '' : 'consta como ') + textoGeral(d.geral) + '. Confira com a Secretaria antes de seguir.'));
+    if (d.linha === 0) box.appendChild(el('div', 'sub', 'Ainda sem linha na aba CARTEIRA: será cadastrada ao concluir a visita.'));
   } else if (d === null) {
     box.appendChild(el('div', 'alerta', 'Obra não encontrada na CARTEIRA.'));
   } else {
