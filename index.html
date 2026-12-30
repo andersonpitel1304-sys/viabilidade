@@ -465,18 +465,7 @@ function etapaObra(o) { return guardadoJ('concl_' + normObra(o.obra)) || o.etapa
 // Obra fora da carteira mas com visita feita pelo app fica no escritório (projeto que chegou antes de a carteira ser atualizada).
 function foraDaBase(o) { return !!o.geral && !(o.geral === 'FORA' && (o.dataCampo || guardadoJ('concl_' + normObra(o.obra)))); }
 function textoGeral(g) { return g === 'FORA' ? 'não está na Carteira Sul 2026' : g + ' na Carteira Sul 2026'; }
-// Validade da Pré-APR: vistoria a partir de 30/12/2026 = 60 dias (GRI-0016 v10); as anteriores continuam com 45
-var PREAPR_CORTE = '2026-12-30';
-function validadePreApr(iso) { return iso >= PREAPR_CORTE ? 60 : 45; }
-function preAprAte(iso) { return br(somaDias(iso, validadePreApr(iso))); }
-// O servidor conta sempre 45 dias (Config PREAPR_VALIDADE_DIAS, manter em 45). Vistoria nova: refaz a conta com 60 ou tira o alerta.
-function ajustaPreApr(a, dataProg) {
-  if (!/^PREAPR_/.test(a.codigo || '')) return a;
-  var m = /(\d{2})\/(\d{2})\/(\d{4})/.exec(a.msg || ''); if (!m) return a;
-  var vist = somaDias(m[3] + '-' + m[2] + '-' + m[1], -45); if (!vist || vist < PREAPR_CORTE) return a;
-  var v = somaDias(vist, 60), msg = v < dataISO(new Date()) ? 'Pré-APR vencida em ' + br(v) : (v < dataProg ? 'Pré-APR vence em ' + br(v) + ', antes da data programada' : '');
-  return msg ? { codigo: a.codigo, nivel: a.nivel, msg: msg } : null;
-}
+function preAprAte(iso) { var v = new Date(iso + 'T12:00:00'); v.setDate(v.getDate() + ((INI && INI.config && INI.config.validadePreApr) || 45)); return br(dataISO(v)); }
 // (22/12) Atendimento (DAC, cliente) em outra cor, com o Prazo Regulado da carteira geral, e na frente das DMP
 function ehAtend(o) { return /^DAC/.test(normObra(o.obra)); }
 function diasAte(iso) { return Math.round((new Date(iso + 'T12:00:00') - new Date(dataISO(new Date()) + 'T12:00:00')) / 864e5); }
@@ -1004,9 +993,9 @@ function desenharAlertasProg() {
   alertasTodos().forEach(function (x) { a.appendChild(el('div', 'alertaP ' + x.nivel, x.msg)); });
 }
 function alertasTodos() {
-  var l = PROG.obra.alertas.map(function (x) { return ajustaPreApr(x, PROG.dia ? PROG.dia.data : ''); }).filter(function (x) { return x && !(PROG.obra.feira && x.codigo === 'FEIRA'); }), pf = PROG.pref;   // feira com trava: o quadro vermelho já avisa
+  var l = PROG.obra.alertas.filter(function (x) { return !(PROG.obra.feira && x.codigo === 'FEIRA'); }), pf = PROG.pref;   // feira com trava: o quadro vermelho já avisa
   if (pf && normObra(pf.obra) === normObra(PROG.obra.obra.obra)) {
-    var v = somaDias(pf.apr, validadePreApr(pf.apr));
+    var v = somaDias(pf.apr, 45);
     if (!v) l.push({ nivel: 'ALTO', msg: 'Descritivo do V2 sem data da vistoria (Pré-APR).' });
     else if (v < PROG.dia.data) l.push({ nivel: 'ALTO', msg: 'Pré-APR do V2 vence em ' + br(v) + ', antes da data programada.' });
   }
