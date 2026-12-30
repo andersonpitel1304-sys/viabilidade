@@ -2208,13 +2208,29 @@ function checaPrazo(aprStr, execStr){
     const rows=lista.map(it=>row.replace(new RegExp("\\{\\{\\s*"+pref+"\\.([A-Z_]+)\\s*\\}\\}","g"),(m,k)=>xesc(it[k]??""))).join("");
     return xml.slice(0,a)+rows+xml.slice(b+mark.length+8);
   }
+  // GRI-0016 v10 (18/12/2026): o PI tem os mesmos campos da v09, só muda o cabeçalho. O modelo guardado no servidor
+  // continua v09; aqui o carimbo é trocado letra a letra (o Word parte o texto em pedaços). Modelo já em v10: não faz nada.
+  function piCabecalhoV10(xml){
+    return xml.replace(/<w:p[ >](?:(?!<w:p[ >])[\s\S])*?<\/w:p>/g,p=>{
+      const rx=/(<w:t(?: [^>]*)?>)([^<]*)(?=<\/w:t>)/g; let s=""; p.replace(rx,(m,a,t)=>{ s+=t; return m; });
+      const novo=s.replace(/(nº\.\s*)09(\s*data:\s*)14\/09\/2026/g,(m,a,b)=>a+"10"+b+"18/12/2026"); if(novo===s) return p;
+      let k=0; return p.replace(rx,(m,a,t)=>{ const r=a+novo.substr(k,t.length); k+=t.length; return r; });
+    });
+  }
+  // "Houve alteração de Responsável pela Intervenção?": o modelo da Enel vem com Sim e Não marcados; sai desmarcado para a equipe marcar em campo.
+  function piDesmarcaAlteracao(xml){
+    return xml.replace(/<w:p[ >](?:(?!<w:p[ >])[\s\S])*?<\/w:p>/g,p=>/Houve alteração de Responsável/.test(p.replace(/<[^>]+>/g,""))
+      ? p.replace(/☒/g,"☐").replace(/(<w14:checked w14:val=")(?:1|true)"/g,(m,a)=>a+'0"') : p);
+  }
   async function piDocx(D){
     const b64=document.getElementById("tpl-pi").textContent.trim();
     const zip=await JSZip.loadAsync(b64,{base64:true});
     for(const n of Object.keys(zip.files)){
       if(!/^word\/(document|header\d*|footer\d*)\.xml$/.test(n)) continue;
       let x=await zip.file(n).async("string");
+      if(/header/.test(n)) x=piCabecalhoV10(x);
       if(n==="word/document.xml"){
+        x=piDesmarcaAlteracao(x);
         x=loop(x,"LOOP_CODIGOS",D.CODIGOS,"item"); x=loop(x,"LOOP_ATIV",D.ATIV,"it");
         x=preencher(x,D.V);
       } else x=preencher(x,D.V);
