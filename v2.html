@@ -169,6 +169,8 @@ button.copy.done,.LM button.copy.done,.LV button.copy.done{background:var(--navy
 .rowg .rm{font:inherit;font-weight:800;font-size:1.1rem;width:36px;height:36px;border-radius:8px;border:2px solid var(--line);background:#fff;color:var(--bad);cursor:pointer}
 .rowg .rm:disabled{opacity:.35;cursor:not-allowed}
 .rowg .rm:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
+.rowg .planob{grid-column:1/-2}.rowg .planob textarea{border-color:var(--lmline)}.rowg .cpA{grid-column:1/-1;justify-self:start}
+@media (max-width:760px){.rowg .planob{grid-column:1/-1}}
 @media (max-width:760px){.rg-PROJ,.rg-ZONA,.rg-BLOQ{grid-template-columns:1fr 1fr}.rowg .rm{justify-self:end}}
 @media (max-width:420px){.rg-PROJ,.rg-ZONA,.rg-BLOQ{grid-template-columns:1fr}}
 .radd{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:8px 0 4px}
@@ -491,6 +493,16 @@ section.fechado>h2{border-radius:12px;border-bottom:1px solid var(--line)}
         <label class="span2">Suplente <select id="dSupl"></select></label>
       </div>
       <p class="status s-none dprazo" id="dPrazo">Coloque a data da Pré-APR e a execução prevista para conferir o prazo.</p>
+
+      <div data-show="plano" hidden>
+        <h3 class="dsub">Obra mista <span class="cnt">Plano A (com BRA) e Plano B (sem BRA)</span></h3>
+        <div class="dform">
+          <label class="span2">Aceita Plano B, sem BRA? <select id="dPlanoB"><option value="">— responder —</option><option value="SIM">SIM</option><option value="NÃO">NÃO</option></select></label>
+          <label class="span2" data-show="planoB">Motivo (opcional, não sai no descritivo) <select id="dPlanoMot"><option value="">— escolher —</option><option>Sinergia</option><option>Várias frentes no mesmo trecho</option><option>Parte dentro do isolamento de chaves</option><option>Muitas equipes</option></select></label>
+          <label data-show="planoB">% da obra no Plano B (opcional) <input id="dPlanoPct" inputmode="decimal" autocomplete="off" placeholder="60"></label>
+        </div>
+        <p class="status s-warn dprazo" id="planoAviso" hidden></p>
+      </div>
 
       <h3 class="dsub">Projetos <span class="cnt" id="projCnt"></span></h3>
       <div id="projRows" class="rows"></div>
@@ -858,7 +870,7 @@ function checaPrazo(aprStr, execStr){
 
   let tipo="PIE";
   let PROJ=[{p:"",serv:"",end:""}], ZONA=[{eq:"",ate:"",circ:"",obs:""}], BLOQ=[{eq:"",ref:"",circ:""}];
-  const CAMPOS=["dUnid","dCirc","dApr","dHora","dExec","dQuem","dResp","dSupl","dZT","dTDes","dTMan","dEnd","dEndPre","dTipoProj","dInst","dCI","dHoras","dLM","dLV","dGuind","dLeve","dRecolha","dMetodo"];
+  const CAMPOS=["dUnid","dCirc","dApr","dHora","dExec","dQuem","dResp","dSupl","dZT","dTDes","dTMan","dEnd","dEndPre","dTipoProj","dInst","dCI","dHoras","dLM","dLV","dGuind","dLeve","dRecolha","dMetodo","dPlanoB","dPlanoMot","dPlanoPct"];
   const CHAVE="descritivoV2", CHAVE_V1="descritivoV1";
 
   // encarregados nos selects
@@ -868,6 +880,9 @@ function checaPrazo(aprStr, execStr){
 
   const temZona=()=>tipo!=="BRA"&&tipo!=="LIVRE";
   const temBloq=()=>tipo==="BRA"||tipo.includes("+BRA");
+  // Obra mista (30/12): Plano A = com bloqueio (BRA); Plano B = sem bloqueio, só o que dá para fazer desligado.
+  const planoAB=()=>tipo.includes("+BRA")&&$("dPlanoB").value==="SIM";
+  let planoTela=false;
   const pad2=v=>{v=String(v||"").trim(); return v?(v.length<2?"0"+v:v):"";};
   const num=v=>{const n=parseFloat(String(v||"").replace(/\./g,"").replace(",",".")); return isFinite(n)?n:null;};
   function chi(){ const c=num($("dCI").value), h=num($("dHoras").value); return (c!=null&&h!=null)?Math.round(c*h):null; }
@@ -895,9 +910,11 @@ function checaPrazo(aprStr, execStr){
   }
   function renderRows(k){
     const L=ARR[k](), box=$(BOX[k]);
+    if(k==="PROJ"){ planoTela=planoAB(); DEF.PROJ[1][1]=planoTela?"Plano A – com BRA (obra completa)":"Serviço (descrição da atividade)"; }
     box.innerHTML=L.map((r,i)=>`<div class="rowg rg-${k}" data-i="${i}">`+
       DEF[k].map(([f,lab,ph])=>f==="p"?`<label>${lab}<input data-k="${k}" data-i="${i}" data-f="${f}" id="${k}-${i}-${f}" value="${esc(r[f]||"")}" placeholder="${esc(ph)}" autocomplete="off"></label>`:`<label>${lab}<textarea class="cresce" rows="1" data-k="${k}" data-i="${i}" data-f="${f}" id="${k}-${i}-${f}" placeholder="${esc(ph)}" autocomplete="off">${esc(r[f]||"")}</textarea></label>`).join("")+
       `<button type="button" class="rm" data-k="${k}" data-i="${i}" aria-label="Remover linha ${i+1}" ${L.length<2?"disabled":""}>×</button>`+
+      (k==="PROJ"&&planoAB()?`<label class="planob">Plano B – sem BRA (só o que dá para fazer desligado)<textarea class="cresce" rows="1" data-k="PROJ" data-i="${i}" data-f="servB" id="PROJ-${i}-servB" placeholder="SUBSTITUIR POSTE NO WL01">${esc(r.servB||"")}</textarea></label><button type="button" class="sec mini cpA" data-i="${i}">Copiar do Plano A</button>`:"")+
       `<span class="hint" id="hint-${k}-${i}">${esc(dica(k,r))}</span></div>`).join("");
     box.querySelectorAll("textarea.cresce").forEach(window.STcresce);
     if(k==="PROJ"){ $("projCnt").textContent=projetos().length?`${projetos().length} projeto${projetos().length>1?"s":""}`:""; if(typeof renderFotoProj==="function") renderFotoProj(); }
@@ -910,6 +927,13 @@ function checaPrazo(aprStr, execStr){
     $("ztLab").textContent=tipo==="LIVRE"?"Referência da obra livre (REF)":"Zona de trabalho";
     $("dZT").placeholder=tipo==="LIVRE"?"EP025400":"PRÓXIMO A BF003098";
     document.querySelectorAll('[data-show="bloq"]').forEach(e=>e.hidden=!temBloq());
+    const mista=tipo.includes("+BRA"), pb=planoAB();
+    document.querySelectorAll('[data-show="plano"]').forEach(e=>e.hidden=!mista);
+    document.querySelectorAll('[data-show="planoB"]').forEach(e=>e.hidden=!pb);
+    if(pb!==planoTela) renderRows("PROJ");
+    const av=$("planoAviso"), falta=pb?PROJ.filter(r=>up(r.p)&&!up(r.servB)).map(r=>up(r.p)):[];
+    const t=!mista?"":!$("dPlanoB").value?"Obra mista: responda se aceita o Plano B.":falta.length?"Falta escrever o Plano B de: "+falta.join(", ")+".":"";
+    av.hidden=!t; av.textContent=t;
   }
   ["PROJ","ZONA","BLOQ"].forEach(k=>{
     const box=$(BOX[k]);
@@ -939,6 +963,10 @@ function checaPrazo(aprStr, execStr){
     PROJ.splice(i+1,0,...toks.slice(1).map(p=>({p,serv:"",end:""})));
     renderRows("PROJ"); montar(); salvar();
   });
+  $("projRows").addEventListener("click",e=>{
+    const b=e.target.closest("button.cpA"); if(!b) return; const r=PROJ[+b.dataset.i]; if(!r) return;
+    r.servB=r.serv; renderRows("PROJ"); montar(); salvar(); $("PROJ-"+b.dataset.i+"-servB").focus();
+  });
   $("addProj").addEventListener("click",()=>{PROJ.push({p:"",serv:"",end:""});renderRows("PROJ");$(`PROJ-${PROJ.length-1}-p`).focus();salvar();});
   $("addZona").addEventListener("click",()=>{ZONA.push({eq:"",ate:"",circ:"",obs:""});renderRows("ZONA");$(`ZONA-${ZONA.length-1}-eq`).focus();salvar();});
   $("addBloq").addEventListener("click",()=>{BLOQ.push({eq:"",ref:"",circ:""});renderRows("BLOQ");$(`BLOQ-${BLOQ.length-1}-eq`).focus();salvar();});
@@ -958,6 +986,10 @@ function checaPrazo(aprStr, execStr){
     const vc=vencStr();
     const L=PROJ.filter(r=>up(r.p)); const lista=L.length?L:[{p:"DAC/A.SUL.__.____",serv:""}];
     const dois=tipo.includes("+BRA");
+    if(planoAB()){   // cada plano com os seus projetos e as suas Pré-APRs (o B usa só a de linha morta)
+      const bloco=(tit,campo,ms)=>tit+"\n\n"+lista.map(r=>`${up(r.p)}; ${up(r[campo])||"[SERVIÇO]"}\n\n`+ms.map(m=>idLinha(r,m,SUF[m](),vc)).join("\n")).join("\n\n");
+      return bloco("PLANO A (COM BLOQUEIO - BRA):","serv",["LM","LV"])+"\n\n"+bloco("PLANO B (SEM BLOQUEIO - SOMENTE DESLIGADO):","servB",["LM"]);
+    }
     return lista.map(r=>{
       const s=`${up(r.p)}; ${up(r.serv)||"[SERVIÇO]"}`;
       const ms=modos(), ids=ms.map(m=>idLinha(r,m,dois?SUF[m]():"",vc)).join("\n");
@@ -1825,6 +1857,7 @@ function checaPrazo(aprStr, execStr){
   function estado(){ const o={tipo, txt:$("descTxt").value, ref:window.__descRef||"", PROJ, ZONA, BLOQ, V, IDMAP, t:Date.now()}; CAMPOS.forEach(id=>o[id]=$(id).value); return JSON.parse(JSON.stringify(o)); }
   function aplicar(o){
     CAMPOS.forEach(id=>{ if(o[id]!=null) $(id).value=o[id]; });
+    ["dPlanoB","dPlanoMot","dPlanoPct"].forEach(id=>{ if(o[id]==null) $(id).value=""; });   // obra antiga não herda a resposta da anterior
     PROJ=(o.PROJ&&o.PROJ.length)?o.PROJ:[{p:"",serv:"",end:""}];
     ZONA=(o.ZONA&&o.ZONA.length)?o.ZONA:[{eq:"",ate:"",circ:"",obs:""}];
     BLOQ=(o.BLOQ&&o.BLOQ.length)?o.BLOQ:[{eq:"",ref:"",circ:""}];
