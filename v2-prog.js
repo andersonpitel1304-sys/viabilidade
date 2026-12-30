@@ -13,6 +13,18 @@
   function somaDias(iso, n) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); if (!m) return ''; const d = new Date(+m[1], +m[2] - 1, +m[3] + n); if (isNaN(d)) return '';
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   const V2 = () => window.V2PROG || null;
+  const PREAPR_CORTE = '2026-12-30';   // vistoria a partir deste dia: 60 dias (GRI-0016 v10); antes: 45
+  const validade = iso => (iso >= PREAPR_CORTE ? 60 : 45);
+  const hojeIso = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  // O servidor conta sempre 45 dias (Config PREAPR_VALIDADE_DIAS, manter em 45). Vistoria nova: refaz a conta com 60 ou tira o alerta.
+  function ajustaPreApr(a, dataProg) {
+    if (!/^PREAPR_/.test(a.codigo || '')) return a;
+    const m = /(\d{2})\/(\d{2})\/(\d{4})/.exec(a.msg || ''); if (!m) return a;
+    const vist = somaDias(m[3] + '-' + m[2] + '-' + m[1], -45); if (!vist || vist < PREAPR_CORTE) return a;
+    const v = somaDias(vist, 60), h = hojeIso();
+    if (v < h) return Object.assign({}, a, { msg: 'Pré-APR vencida em ' + brData(v) });
+    return v < dataProg ? Object.assign({}, a, { msg: 'Pré-APR vence em ' + brData(v) + ', antes da data programada' }) : null;
+  }
   let DIA = null, OBRA = null, SEL = {}, MANUAL = false, PLANO = null, FEIRA_LIB = null, FERIAS = null;
 
   function aviso(t, tipo) { const el = $('pgMsg'); el.hidden = !t; el.className = 'status ' + (tipo || 's-ok'); el.textContent = t || ''; }
@@ -108,9 +120,11 @@
   }
   const soma = () => Object.values(SEL).reduce((s, x) => s + (numBR(x.pct) || 0), 0);
   function alertas() {
-    const A = bloqueiosFerias().map(t => ['ALTO', '🔒 FÉRIAS: ' + t]).concat(OBRA.alertas.filter(a => !(OBRA.feira && a.codigo === 'FEIRA')).map(a => [a.nivel === 'ALTO' ? 'ALTO' : (a.nivel === 'BAIXO' ? 'BAIXO' : 'MÉDIO'), a.msg]));
+    const A = bloqueiosFerias().map(t => ['ALTO', '🔒 FÉRIAS: ' + t]).concat(OBRA.alertas.map(a => ajustaPreApr(a, DIA.data)).filter(Boolean).filter(a => !(OBRA.feira && a.codigo === 'FEIRA')).map(a => [a.nivel === 'ALTO' ? 'ALTO' : (a.nivel === 'BAIXO' ? 'BAIXO' : 'MÉDIO'), a.msg]));
     const v = V2(), st = v ? v.estado() : {};
-    const vi = somaDias(st.dApr, 45);
+    // já tem ID gerado: vale o vencimento que está no documento; senão, conta da vistoria
+    const im = v ? v.idmap() : {}, vd = Object.keys(im).filter(k => nobra(k.split('|')[0]) === nobra(OBRA.obra.obra)).map(k => im[k].venc).filter(Boolean).sort()[0];
+    const vi = vd || somaDias(st.dApr, validade(st.dApr));
     if (vi) { if (vi < DIA.data) A.push(['ALTO', 'Pré-APR vence em ' + brData(vi) + ', antes da data programada.']); }
     else A.push(['ALTO', 'Descritivo sem data da vistoria (Pré-APR) válida.']);
     const ids = v ? v.idmap() : {}; if (!Object.keys(ids).some(k => nobra(k.split('|')[0]) === nobra(OBRA.obra.obra))) A.push(['MÉDIO', 'Este projeto ainda não tem ID de Pré-APR gerado nesta tela.']);
